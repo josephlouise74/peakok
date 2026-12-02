@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="600" viewBox="0 0 300 600" role="img" aria-labelledby="ad1-title">
+  <title id="ad1-title">KanaSprint: Master Hiragana in 7 days</title>
+  <rect width="300" height="600" fill="#fffefa"/>
+  <circle cx="262" cy="118" r="88" fill="#eef2ff"/>
+  <circle cx="38" cy="508" r="70" fill="#f4f2ec"/>
+  <text x="218" y="352" font-family="'Noto Sans JP', sans-serif" font-size="118" font-weight="700" fill="#4f46e5" opacity="0.10">あ</text>
+  <text x="238" y="548" font-family="'Noto Sans JP', sans-serif" font-size="72" font-weight="700" fill="#171717" opacity="0.08">の</text>
+  <text x="24" y="210" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="2" fill="#4f46e5">KANA SPRINT</text>
+  <text x="24" y="248" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="800" fill="#171717">Master Hiragana</text>
+  <text x="24" y="280" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="800" fill="#4f46e5">in 7 days</text>
+  <text x="24" y="312" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#68645c">Short daily reps. Real reading progress.</text>
+  <rect x="24" y="336" width="126" height="40" rx="20" fill="#4f46e5"/>
+  <text x="87" y="361" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#ffffff" text-anchor="middle">Start free</text>
+</svg>

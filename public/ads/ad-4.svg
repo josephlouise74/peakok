@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="600" viewBox="0 0 300 600" role="img" aria-labelledby="ad4-title">
+  <title id="ad4-title">Paper Lantern Press: Kana notebooks and washi tape</title>
+  <rect width="300" height="600" fill="#fffefa"/>
+  <circle cx="52" cy="118" r="76" fill="#f4f2ec"/>
+  <circle cx="258" cy="506" r="82" fill="#eef2ff"/>
+  <g opacity="0.18" fill="none" stroke="#4f46e5" stroke-width="4">
+    <rect x="188" y="196" width="70" height="46" rx="10"/>
+    <path d="M204 219h38M204 234h24"/>
+  </g>
+  <text x="220" y="344" font-family="'Noto Sans JP', sans-serif" font-size="114" font-weight="700" fill="#4f46e5" opacity="0.10">字</text>
+  <text x="36" y="552" font-family="'Noto Sans JP', sans-serif" font-size="70" font-weight="700" fill="#171717" opacity="0.08">帖</text>
+  <text x="24" y="210" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="1.6" fill="#4f46e5">PAPER LANTERN PRESS</text>
+  <text x="24" y="248" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="800" fill="#171717">Kana notebooks</text>
+  <text x="24" y="280" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="800" fill="#4f46e5">&amp; washi tape</text>
+  <text x="24" y="312" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#68645c">Stationery for slow, focused practice.</text>
+  <rect x="24" y="336" width="126" height="40" rx="20" fill="#4f46e5"/>
+  <text x="87" y="361" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#ffffff" text-anchor="middle">Shop now</text>
+</svg>
