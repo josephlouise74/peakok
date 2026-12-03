@@ -6,6 +6,7 @@ import type { HiraganaEntry, QuizState } from "../types";
 
 interface KanaGridProps {
   answers: QuizState["answers"];
+  columnCount: 2 | 4;
   highlightId: string | null;
   onSelect: (index: number) => void;
   order: readonly HiraganaEntry[];
@@ -24,9 +25,9 @@ function rowClassName(selectable: boolean, current: boolean, answered: boolean, 
 
 // props are kept referentially stable between timer ticks so the memo
 // skips re-rendering all 46 rows once per second while playing
-export const KanaGrid = memo(function KanaGrid({ answers, highlightId, onSelect, order, status }: KanaGridProps) {
+export const KanaGrid = memo(function KanaGrid({ answers, columnCount, highlightId, onSelect, order, status }: KanaGridProps) {
   const rows = order.map((entry, index) => ({ entry, index }));
-  const columns = columnsForOrder(rows);
+  const columns = columnsForOrder(rows, columnCount);
 
   return (
     <div className="quiz-table-wrap">
@@ -50,6 +51,7 @@ export const KanaGrid = memo(function KanaGrid({ answers, highlightId, onSelect,
                   aria-disabled={!selectable}
                   aria-label={`${entry.kana}: ${answerText || "unanswered"}`}
                   tabIndex={selectable ? 0 : -1}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     if (selectable) onSelect(index);
                   }}

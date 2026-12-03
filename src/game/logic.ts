@@ -45,15 +45,13 @@ export function nextUnansweredIndex(
   return null;
 }
 
-export function columnsForOrder<T>(order: readonly T[]): T[][] {
-  const sizes = [12, 12, 12, 10];
+export function columnsForOrder<T>(order: readonly T[], columnCount: 2 | 4 = 4): T[][] {
+  const rowsPerColumn = Math.ceil(order.length / columnCount);
   const columns: T[][] = [];
-  let start = 0;
-  for (const size of sizes) {
-    columns.push(order.slice(start, start + size));
-    start += size;
+  for (let column = 0; column < columnCount; column += 1) {
+    columns.push(order.slice(column * rowsPerColumn, (column + 1) * rowsPerColumn));
   }
-  return columns;
+  return columns.filter((column) => column.length > 0);
 }
 
 export function scoreForAnswers(answers: Record<string, string>): number {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronLeft, ChevronRight, GraduationCap, PartyPopper, Pause, Play } from "lucide-react";
 import { Confetti } from "./Confetti";
 import { KanaGrid } from "./KanaGrid";
@@ -19,6 +20,49 @@ function endReasonLabel(reason: QuizState["endReason"]): string {
   return "Given up";
 }
 
+const COMPACT_MEDIA_QUERY = "(max-width: 639.98px)";
+
+// tracks the compact breakpoint so the grid can switch between 2 and 4 columns
+function subscribeToCompactViewport(onChange: () => void): () => void {
+  const mediaQuery = window.matchMedia(COMPACT_MEDIA_QUERY);
+  mediaQuery.addEventListener("change", onChange);
+  return () => mediaQuery.removeEventListener("change", onChange);
+}
+
+function useIsCompactViewport(): boolean {
+  return useSyncExternalStore(
+    subscribeToCompactViewport,
+    () => window.matchMedia(COMPACT_MEDIA_QUERY).matches,
+    () => false,
+  );
+}
+
+// measures the on-screen keyboard through visualViewport so the page can pad
+// itself and keep the sticky bar and current row reachable while typing
+function useKeyboardInset(): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      setInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+  return inset;
+}
+
+// mousedown preventDefault keeps focus (and the mobile keyboard) inside the input
+function keepInputFocus(event: ReactMouseEvent<HTMLElement>) {
+  event.preventDefault();
+}
+
 export function QuizScreen({ state, dispatch }: QuizScreenProps) {
   const [input, setInput] = useState("");
   const [learnOpen, setLearnOpen] = useState(false);
@@ -31,6 +75,8 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
   const isPlaying = state.status === "playing";
   const isPaused = state.status === "paused";
   const showGameControls = isPlaying || isPaused;
+  const isCompact = useIsCompactViewport();
+  const keyboardInset = useKeyboardInset();
   // only highlight a row while the game is live; ended/idle grids stay flat
   const highlightId = showGameControls ? currentEntry?.id ?? null : null;
 
@@ -38,6 +84,17 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
     if (state.status === "playing") {
       inputRef.current?.focus();
     }
+  }, [state.status, state.currentIndex]);
+
+  // keep the highlighted row centered as the prompt moves; scrollIntoView
+  // never moves focus, so the keyboard stays open on auto-advance
+  useEffect(() => {
+    if (state.status !== "playing") return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelector(".quiz-row.is-current")?.scrollIntoView({
+      block: "center",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
   }, [state.status, state.currentIndex]);
 
   useEffect(() => {
@@ -78,7 +135,10 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
   }, [dispatch]);
 
   return (
-    <main className="quiz-screen">
+    <main
+      className="quiz-screen"
+      style={{ paddingBottom: `calc(max(0.75rem, env(safe-area-inset-bottom)) + ${keyboardInset}px)` }}
+    >
       <header className="quiz-topbar">
         {showGameControls ? (
           <>
@@ -88,6 +148,7 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
                 className="quiz-nav-button"
                 aria-label="Previous unanswered"
                 disabled={!isPlaying}
+                onMouseDown={keepInputFocus}
                 onClick={() => navigateAndFocus({ type: "previous" })}
               >
                 <ChevronLeft size={22} aria-hidden="true" />
@@ -106,6 +167,9 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
                   autoFocus
                   autoComplete="off"
                   autoCapitalize="off"
+                  autoCorrect="off"
+                  inputMode="text"
+                  enterKeyHint="next"
                   spellCheck={false}
                   placeholder="type romaji"
                   aria-label={`Romaji for ${currentEntry?.kana ?? "current character"}`}
@@ -116,17 +180,22 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
                 className="quiz-nav-button"
                 aria-label="Next unanswered"
                 disabled={!isPlaying}
+                onMouseDown={keepInputFocus}
                 onClick={() => navigateAndFocus({ type: "next" })}
               >
                 <ChevronRight size={22} aria-hidden="true" />
               </button>
             </div>
+            <span className="quiz-prompt quiz-prompt--mobile" aria-hidden="true">
+              {currentEntry ? `${currentEntry.kana}:` : ""}
+            </span>
             <div className="quiz-topbar__stats">
               <div className="quiz-stat"><span>Score</span><strong key={score}>{score}/{total}</strong></div>
               <button
                 type="button"
                 className="quiz-pause-button"
                 aria-label={isPaused ? "Resume" : "Pause"}
+                onMouseDown={keepInputFocus}
                 onClick={() => dispatch({ type: isPaused ? "resume" : "pause" })}
               >
                 {isPaused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
@@ -171,6 +240,7 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
 
       <KanaGrid
         answers={state.answers}
+        columnCount={isCompact ? 2 : 4}
         highlightId={highlightId}
         onSelect={handleSelectRow}
         order={state.order}
