@@ -1,81 +1,170 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PromptCard } from "./PromptCard";
-import { StatsBar } from "./StatsBar";
+import { ChevronLeft, ChevronRight, GraduationCap, Pause, Play } from "lucide-react";
 import { KanaGrid } from "./KanaGrid";
-import type { GameAction, GameState } from "../types";
+import { LearnChart } from "./LearnChart";
+import { formatClock, isAcceptedAnswer, scoreForAnswers, timeUsedSeconds } from "../game/logic";
+import type { QuizAction, QuizState } from "../types";
 
 interface QuizScreenProps {
-  state: GameState;
-  dispatch: (action: GameAction) => void;
-  onExit: () => void;
+  state: QuizState;
+  dispatch: (action: QuizAction) => void;
 }
 
-export function QuizScreen({ state, dispatch, onExit }: QuizScreenProps) {
-  const [confirmGiveUp, setConfirmGiveUp] = useState(false);
+function endReasonLabel(reason: QuizState["endReason"]): string {
+  if (reason === "completed") return "Completed";
+  if (reason === "timedOut") return "Time expired";
+  return "Given up";
+}
+
+export function QuizScreen({ state, dispatch }: QuizScreenProps) {
+  const [input, setInput] = useState("");
+  const [learnOpen, setLearnOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        dispatch({ type: "select", index: Math.max(0, state.currentIndex - 1) });
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        dispatch({ type: "select", index: Math.min(state.sequence.length - 1, state.currentIndex + 1) });
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        setConfirmGiveUp(true);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, state.currentIndex, state.sequence.length]);
+  const currentEntry = state.order[state.currentIndex] ?? null;
+  const score = scoreForAnswers(state.answers);
+  const total = state.order.length;
+  const isPlaying = state.status === "playing";
+  const isPaused = state.status === "paused";
+  const showGameControls = isPlaying || isPaused;
 
   useEffect(() => {
-    if (!confirmGiveUp) return;
-    const firstButton = dialogRef.current?.querySelector<HTMLButtonElement>("button");
-    firstButton?.focus();
-  }, [confirmGiveUp]);
+    if (state.status === "playing") {
+      inputRef.current?.focus();
+    }
+  }, [state.status, state.currentIndex]);
+
+  useEffect(() => {
+    if (!learnOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLearnOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    dialogRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [learnOpen]);
+
+  function clearInputAndDispatch(action: QuizAction) {
+    setInput("");
+    dispatch(action);
+  }
+
+  function navigateAndFocus(action: QuizAction) {
+    clearInputAndDispatch(action);
+    inputRef.current?.focus();
+  }
+
+  function handleInputChange(value: string) {
+    if (isPlaying && currentEntry && !state.answers[currentEntry.id] && isAcceptedAnswer(currentEntry, value)) {
+      clearInputAndDispatch({ type: "answer", value });
+      return;
+    }
+    setInput(value);
+  }
 
   return (
     <main className="quiz-screen">
-      <StatsBar state={state} />
-      <PromptCard
-        state={state}
-        onSelect={(index) => dispatch({ type: "select", index })}
-        onFinish={() => dispatch({ type: "finish" })}
-      />
-      <KanaGrid
-        state={state}
-        onAnswer={(entryId) => dispatch({ type: "answer", entryId })}
-        onWrong={(entryId) => dispatch({ type: "wrong", entryId })}
-      />
-      <footer className="quiz-footer">
-        <button type="button" className="secondary-button" onClick={onExit}>Quit</button>
-        <button type="button" className="danger-button" onClick={() => setConfirmGiveUp(true)}>Give up</button>
-      </footer>
-
-      {confirmGiveUp && (
-        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setConfirmGiveUp(false);
-        }}>
-          <div ref={dialogRef} className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="give-up-title" aria-describedby="give-up-description">
-            <h2 id="give-up-title">Give up this run?</h2>
-            <p id="give-up-description">Unanswered tiles will be revealed and the run will end.</p>
-            <div className="dialog-actions">
-              <button type="button" className="secondary-button" onClick={() => setConfirmGiveUp(false)}>Keep playing</button>
+      <header className="quiz-topbar">
+        {showGameControls ? (
+          <>
+            <div className="quiz-topbar__controls">
               <button
                 type="button"
-                className="danger-button"
-                onClick={() => {
-                  setConfirmGiveUp(false);
-                  dispatch({ type: "giveUp", now: Date.now() });
-                }}
+                className="quiz-nav-button"
+                aria-label="Previous unanswered"
+                disabled={!isPlaying}
+                onClick={() => navigateAndFocus({ type: "previous" })}
               >
-                Give up
+                <ChevronLeft size={22} aria-hidden="true" />
               </button>
+              <div className="quiz-answer-wrap">
+                <label className="quiz-prompt" htmlFor="romaji-input">
+                  {currentEntry ? `${currentEntry.kana}:` : ""}
+                </label>
+                <input
+                  id="romaji-input"
+                  ref={inputRef}
+                  className="quiz-input"
+                  value={input}
+                  onChange={(event) => handleInputChange(event.target.value)}
+                  disabled={!isPlaying}
+                  autoFocus
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  placeholder="type romaji"
+                  aria-label={`Romaji for ${currentEntry?.kana ?? "current character"}`}
+                />
+              </div>
+              <button
+                type="button"
+                className="quiz-nav-button"
+                aria-label="Next unanswered"
+                disabled={!isPlaying}
+                onClick={() => navigateAndFocus({ type: "next" })}
+              >
+                <ChevronRight size={22} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="quiz-topbar__stats">
+              <div className="quiz-stat"><span>Score</span><strong>{score}/{total}</strong></div>
+              <button
+                type="button"
+                className="quiz-pause-button"
+                aria-label={isPaused ? "Resume" : "Pause"}
+                onClick={() => dispatch({ type: isPaused ? "resume" : "pause" })}
+              >
+                {isPaused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
+              </button>
+              <div className="quiz-timer-group">
+                <div className="quiz-stat"><span>Timer</span><strong>{formatClock(state.secondsLeft)}</strong></div>
+                <button type="button" className="quiz-give-up" onClick={() => clearInputAndDispatch({ type: "giveUp" })}>
+                  Give Up
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="quiz-topbar__start">
+              <button type="button" className="play-button quiz-play-button" onClick={() => clearInputAndDispatch({ type: "start" })}>
+                PLAY QUIZ
+              </button>
+              <button type="button" className="quiz-learn-button" onClick={() => setLearnOpen(true)}>
+                <GraduationCap size={18} aria-hidden="true" />
+                Learn
+              </button>
+            </div>
+            <div className="quiz-topbar__stats">
+              <div className="quiz-stat"><span>Score</span><strong>{score}/{total}</strong></div>
+              <div className="quiz-stat"><span>Timer</span><strong>{formatClock(state.secondsLeft)}</strong></div>
+            </div>
+          </>
+        )}
+      </header>
+
+      {state.status === "ended" && (
+        <div className="quiz-end-banner" role="status">
+          <strong>{endReasonLabel(state.endReason)}</strong>
+          <span>{score}/{total}</span>
+          <span>Time used {formatClock(timeUsedSeconds(state.secondsLeft))}</span>
+        </div>
+      )}
+
+      <KanaGrid state={state} onSelect={(index) => navigateAndFocus({ type: "select", index })} />
+
+      {learnOpen && (
+        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setLearnOpen(false);
+        }}>
+          <div ref={dialogRef} className="confirm-dialog learn-dialog" role="dialog" aria-modal="true" aria-labelledby="learn-title">
+            <h2 id="learn-title">Hiragana study chart</h2>
+            <LearnChart />
+            <div className="dialog-actions learn-actions">
+              <button type="button" className="secondary-button" onClick={() => setLearnOpen(false)}>Close</button>
             </div>
           </div>
         </div>

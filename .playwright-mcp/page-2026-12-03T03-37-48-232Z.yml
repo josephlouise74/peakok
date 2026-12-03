@@ -1,0 +1,131 @@
+- generic [ref=e1]:
+  - main [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - button "Previous unanswered" [ref=e512] [cursor=pointer]
+        - generic [ref=e515]:
+          - generic [ref=e516]: "ゆ:"
+          - textbox "Romaji for ゆ" [active] [ref=e517]:
+            - /placeholder: type romaji
+        - button "Next unanswered" [ref=e518] [cursor=pointer]
+      - generic [ref=e12]:
+        - generic [ref=e13]:
+          - generic [ref=e14]: Score
+          - strong [ref=e15]: 0/46
+        - button "Pause" [ref=e521] [cursor=pointer]
+        - generic [ref=e525]:
+          - generic [ref=e526]:
+            - generic [ref=e527]: Timer
+            - strong [ref=e528]: 03:00
+          - button "Give Up" [ref=e529] [cursor=pointer]
+    - group "Hiragana answer grid" [ref=e20]:
+      - region "Column 1" [ref=e21]:
+        - generic [ref=e22]:
+          - generic [ref=e23]: Hiragana
+          - generic [ref=e24]: English Syllable
+        - 'button "ゆ: unanswered" [ref=e530] [cursor=pointer]':
+          - generic [ref=e531]: ゆ
+        - 'button "ふ: unanswered" [ref=e533] [cursor=pointer]':
+          - generic [ref=e534]: ふ
+        - 'button "そ: unanswered" [ref=e536] [cursor=pointer]':
+          - generic [ref=e47]: そ
+        - 'button "ま: unanswered" [ref=e537] [cursor=pointer]':
+          - generic [ref=e538]: ま
+        - 'button "ね: unanswered" [ref=e540] [cursor=pointer]':
+          - generic [ref=e356]: ね
+        - 'button "や: unanswered" [ref=e541] [cursor=pointer]':
+          - generic [ref=e542]: や
+        - 'button "を: unanswered" [ref=e544] [cursor=pointer]':
+          - generic [ref=e545]: を
+        - 'button "と: unanswered" [ref=e547] [cursor=pointer]':
+          - generic [ref=e548]: と
+        - 'button "ん: unanswered" [ref=e550] [cursor=pointer]':
+          - generic [ref=e350]: ん
+        - 'button "ひ: unanswered" [ref=e551] [cursor=pointer]':
+          - generic [ref=e552]: ひ
+        - 'button "よ: unanswered" [ref=e554] [cursor=pointer]':
+          - generic [ref=e555]: よ
+        - 'button "つ: unanswered" [ref=e557] [cursor=pointer]':
+          - generic [ref=e368]: つ
+      - region "Column 2" [ref=e61]:
+        - generic [ref=e62]:
+          - generic [ref=e63]: Hiragana
+          - generic [ref=e64]: English Syllable
+        - 'button "か: unanswered" [ref=e558] [cursor=pointer]':
+          - generic [ref=e559]: か
+        - 'button "ろ: unanswered" [ref=e561] [cursor=pointer]':
+          - generic [ref=e562]: ろ
+        - 'button "の: unanswered" [ref=e564] [cursor=pointer]':
+          - generic [ref=e565]: の
+        - 'button "こ: unanswered" [ref=e567] [cursor=pointer]':
+          - generic [ref=e568]: こ
+        - 'button "た: unanswered" [ref=e570] [cursor=pointer]':
+          - generic [ref=e392]: た
+        - 'button "に: unanswered" [ref=e571] [cursor=pointer]':
+          - generic [ref=e572]: に
+        - 'button "せ: unanswered" [ref=e574] [cursor=pointer]':
+          - generic [ref=e575]: せ
+        - 'button "ほ: unanswered" [ref=e577] [cursor=pointer]':
+          - generic [ref=e578]: ほ
+        - 'button "む: unanswered" [ref=e580] [cursor=pointer]':
+          - generic [ref=e581]: む
+        - 'button "え: unanswered" [ref=e583] [cursor=pointer]':
+          - generic [ref=e377]: え
+        - 'button "さ: unanswered" [ref=e584] [cursor=pointer]':
+          - generic [ref=e585]: さ
+        - 'button "お: unanswered" [ref=e587] [cursor=pointer]':
+          - generic [ref=e389]: お
+      - region "Column 3" [ref=e101]:
+        - generic [ref=e102]:
+          - generic [ref=e103]: Hiragana
+          - generic [ref=e104]: English Syllable
+        - 'button "あ: unanswered" [ref=e588] [cursor=pointer]':
+          - generic [ref=e589]: あ
+        - 'button "す: unanswered" [ref=e591] [cursor=pointer]':
+          - generic [ref=e592]: す
+        - 'button "み: unanswered" [ref=e594] [cursor=pointer]':
+          - generic [ref=e595]: み
+        - 'button "う: unanswered" [ref=e597] [cursor=pointer]':
+          - generic [ref=e598]: う
+        - 'button "け: unanswered" [ref=e600] [cursor=pointer]':
+          - generic [ref=e413]: け
+        - 'button "な: unanswered" [ref=e601] [cursor=pointer]':
+          - generic [ref=e602]: な
+        - 'button "き: unanswered" [ref=e604] [cursor=pointer]':
+          - generic [ref=e605]: き
+        - 'button "り: unanswered" [ref=e607] [cursor=pointer]':
+          - generic [ref=e422]: り
+        - 'button "ち: unanswered" [ref=e608] [cursor=pointer]':
+          - generic [ref=e404]: ち
+        - 'button "ら: unanswered" [ref=e609] [cursor=pointer]':
+          - generic [ref=e610]: ら
+        - 'button "い: unanswered" [ref=e612] [cursor=pointer]':
+          - generic [ref=e613]: い
+        - 'button "し: unanswered" [ref=e615] [cursor=pointer]':
+          - generic [ref=e616]: し
+      - region "Column 4" [ref=e141]:
+        - generic [ref=e142]:
+          - generic [ref=e143]: Hiragana
+          - generic [ref=e144]: English Syllable
+        - 'button "る: unanswered" [ref=e618] [cursor=pointer]':
+          - generic [ref=e428]: る
+        - 'button "も: unanswered" [ref=e619] [cursor=pointer]':
+          - generic [ref=e620]: も
+        - 'button "ぬ: unanswered" [ref=e622] [cursor=pointer]':
+          - generic [ref=e623]: ぬ
+        - 'button "て: unanswered" [ref=e625] [cursor=pointer]':
+          - generic [ref=e626]: て
+        - 'button "く: unanswered" [ref=e628] [cursor=pointer]':
+          - generic [ref=e431]: く
+        - 'button "わ: unanswered" [ref=e629] [cursor=pointer]':
+          - generic [ref=e446]: わ
+        - 'button "へ: unanswered" [ref=e630] [cursor=pointer]':
+          - generic [ref=e631]: へ
+        - 'button "は: unanswered" [ref=e633] [cursor=pointer]':
+          - generic [ref=e634]: は
+        - 'button "れ: unanswered" [ref=e636] [cursor=pointer]':
+          - generic [ref=e637]: れ
+        - 'button "め: unanswered" [ref=e639] [cursor=pointer]':
+          - generic [ref=e640]: め
+  - button "Open Next.js Dev Tools" [ref=e323] [cursor=pointer]
+  - alert [ref=e327]

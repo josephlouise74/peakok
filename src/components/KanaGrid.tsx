@@ -1,64 +1,63 @@
 "use client";
 
-import { useMemo } from "react";
-import { entryKey, rowLabel } from "../data/kana";
-import { tileStates } from "../game/selectors";
-import type { GameState, TileState } from "../types";
-import { KanaTile } from "./KanaTile";
+import { columnsForOrder } from "../game/logic";
+import type { QuizState } from "../types";
 
 interface KanaGridProps {
-  state: GameState;
-  onAnswer: (key: string) => void;
-  onWrong: (key: string) => void;
+  state: QuizState;
+  onSelect: (index: number) => void;
 }
 
-interface SectionGroup {
-  key: string;
-  label: string;
-  tiles: TileState[];
+function rowClassName(selectable: boolean, current: boolean, answered: boolean, revealed: boolean): string {
+  return [
+    "quiz-row",
+    selectable && "is-selectable",
+    current && "is-current",
+    answered && "is-answered",
+    revealed && "is-revealed",
+  ].filter(Boolean).join(" ");
 }
 
-export function KanaGrid({ state, onAnswer, onWrong }: KanaGridProps) {
-  const groups = useMemo<SectionGroup[]>(() => {
-    const tiles = tileStates(state);
-    const result: SectionGroup[] = [];
-    for (const tile of tiles) {
-      const key = `${tile.entry.script}:${tile.entry.set}:${tile.entry.row}`;
-      const last = result[result.length - 1];
-      if (last?.key === key) last.tiles.push(tile);
-      else result.push({ key, label: rowLabel(tile.entry), tiles: [tile] });
-    }
-    return result;
-  }, [state]);
-
-  const settings = state.settings;
-  const reverse = settings?.reverse ?? false;
-  const showHints = settings?.showHints ?? false;
-  const showScriptBadge = settings?.script === "both";
-  const promptKey = state.sequence[state.currentIndex] ? entryKey(state.sequence[state.currentIndex]) : null;
+export function KanaGrid({ state, onSelect }: KanaGridProps) {
+  const rows = state.order.map((entry, index) => ({ entry, index }));
+  const columns = columnsForOrder(rows);
+  const currentEntry = state.order[state.currentIndex];
+  const currentId = state.status === "playing" || state.status === "paused" ? currentEntry?.id : null;
 
   return (
-    <div className="kana-grid" role="group" aria-label="Answer tiles">
-      {groups.map((group) => (
-        <section className="kana-section" key={group.key} aria-label={group.label}>
-          <h2>{group.label}</h2>
-          <div className="kana-section-grid">
-            {group.tiles.map((tile) => (
-              <KanaTile
-                key={tile.key}
-                tile={tile}
-                reverse={reverse}
-                showHints={showHints}
-                showScriptBadge={showScriptBadge}
-                onSelect={(key) => {
-                  if (key === promptKey) onAnswer(key);
-                  else onWrong(key);
-                }}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+    <div className="quiz-table-wrap">
+      <div className="quiz-table" role="group" aria-label="Hiragana answer grid">
+        {columns.map((column, columnIndex) => (
+          <section className="quiz-column" key={columnIndex} aria-label={`Column ${columnIndex + 1}`}>
+            <div className="quiz-column-header">
+              <span>Hiragana</span>
+              <span>English Syllable</span>
+            </div>
+            {column.map(({ entry, index }) => {
+              const answered = Boolean(state.answers[entry.id]);
+              const revealed = state.status === "ended" && !answered;
+              const selectable = state.status === "playing" && !answered;
+              const answerText = answered || revealed ? entry.romaji : "";
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={rowClassName(selectable, entry.id === currentId, answered, revealed)}
+                  aria-disabled={!selectable}
+                  aria-label={`${entry.kana}: ${answerText || "unanswered"}`}
+                  tabIndex={selectable ? 0 : -1}
+                  onClick={() => {
+                    if (selectable) onSelect(index);
+                  }}
+                >
+                  <span className="quiz-kana-cell" lang="ja">{entry.kana}</span>
+                  <span className="quiz-answer-cell">{answerText}</span>
+                </button>
+              );
+            })}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

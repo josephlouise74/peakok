@@ -6,7 +6,8 @@
       "Exec(npm)",
       "Exec(where.exe node)",
       "Exec(where.exe npm)",
-      "Exec(where.exe npx)"
+      "Exec(where.exe npx)",
+      "Exec(where.exe codegraph)"
     ]
   }
 }

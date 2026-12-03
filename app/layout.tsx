@@ -16,8 +16,8 @@ const notoSansJp = Noto_Sans_JP({
 });
 
 export const metadata: Metadata = {
-  title: "Hiragana Click Quiz",
-  description: "A minimalist hiragana matching quiz with forced and random practice modes.",
+  title: "Hiragana Romaji Quiz",
+  description: "Type the romaji for each hiragana before time runs out.",
 };
 
 export const viewport: Viewport = {
@@ -30,15 +30,10 @@ export const viewport: Viewport = {
   ],
 };
 
-const themeScript = `(function(){try{var raw=localStorage.getItem("hiragana-click-quiz:v1");var theme="system";if(raw){var data=JSON.parse(raw);if(data&&data.theme==="light"||data&&data.theme==="dark")theme=data.theme;}var root=document.documentElement;if(theme==="system"){root.removeAttribute("data-theme");root.style.colorScheme=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}else{root.setAttribute("data-theme",theme);root.style.colorScheme=theme;}}catch(e){}})();`;
-
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning className={`${inter.variable} ${notoSansJp.variable}`}>
-      <body>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        {children}
-      </body>
+    <html lang="en" className={`${inter.variable} ${notoSansJp.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }

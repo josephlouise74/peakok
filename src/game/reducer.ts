@@ -1,139 +1,80 @@
-import { entryKey } from "../data/kana";
-import { buildResult, isComplete, nextUnansweredIndex, shuffle, TIMER_MS } from "./logic";
-import type { GameAction, GameState, TimerOption } from "../types";
+import { HIRAGANA_ENTRIES } from "../data/kana";
+import {
+  createSeededRandom,
+  isAcceptedAnswer,
+  nextUnansweredIndex,
+  QUIZ_SECONDS,
+  shuffle,
+} from "./logic";
+import type { QuizAction, QuizState } from "../types";
 
-function initialState(): GameState {
+const INITIAL_ORDER_SEED = 0x9e3779b9;
+
+function freshState(status: QuizState["status"], random: () => number): QuizState {
   return {
-    phase: "ready",
-    settings: null,
-    sequence: [],
-    answered: {},
-    wrongAttempts: {},
+    status,
+    order: shuffle(HIRAGANA_ENTRIES, random),
+    answers: {},
     currentIndex: 0,
-    correct: 0,
-    wrong: 0,
-    startedAt: null,
-    elapsedMs: 0,
-    remainingMs: null,
-    finishReason: null,
-    pendingFinish: false,
+    secondsLeft: QUIZ_SECONDS,
+    endReason: null,
   };
 }
 
-function timerDuration(timer: TimerOption): number | null {
-  return timer === "practice" ? null : TIMER_MS[timer];
+function initialState(): QuizState {
+  return freshState("idle", createSeededRandom(INITIAL_ORDER_SEED));
 }
 
-function finishState(state: GameState, now: number, reason: "gaveUp" | "timedOut"): GameState {
-  if (!state.settings || state.startedAt === null) return state;
-  const elapsedMs = now - state.startedAt;
-  return {
-    ...state,
-    phase: "finished",
-    elapsedMs,
-    remainingMs: state.remainingMs === null ? null : Math.max(0, state.remainingMs),
-    finishReason: reason,
-  };
+function endState(state: QuizState, endReason: QuizState["endReason"]): QuizState {
+  return { ...state, status: "ended", endReason };
 }
 
-export function gameReducer(state: GameState, action: GameAction): GameState {
+export function quizReducer(state: QuizState, action: QuizAction): QuizState {
   switch (action.type) {
-    case "start": {
-      const random = action.randomIndex ?? Math.random;
-      const sequence = action.settings.order === "random" ? shuffle(action.entries, random) : [...action.entries];
-      const startIndex = action.settings.order === "random"
-        ? Math.floor(random() * sequence.length)
-        : 0;
-      return {
-        ...initialState(),
-        phase: "playing",
-        settings: action.settings,
-        sequence,
-        currentIndex: Math.min(startIndex, Math.max(sequence.length - 1, 0)),
-        startedAt: Date.now(),
-        remainingMs: timerDuration(action.settings.timer),
-      };
-    }
-    case "select":
-      if (state.phase !== "playing" || action.index < 0 || action.index >= state.sequence.length) return state;
-      return { ...state, currentIndex: action.index };
+    case "start":
+      return freshState("playing", action.random ?? Math.random);
     case "answer": {
-      if (state.phase !== "playing" || !state.settings || state.startedAt === null) return state;
-      const entry = state.sequence[state.currentIndex];
-      if (!entry) return state;
-      const key = entryKey(entry);
-      if (key !== action.entryId || state.answered[key]) return state;
-      const answered = { ...state.answered, [key]: true };
-      const correct = state.correct + 1;
-      const nextIndex = nextUnansweredIndex(state.sequence, answered, state.currentIndex);
-      const complete = isComplete(state.sequence, answered);
-      return {
-        ...state,
-        answered,
-        correct,
-        currentIndex: nextIndex ?? state.currentIndex,
-        elapsedMs: Date.now() - state.startedAt,
-        remainingMs: state.remainingMs === null ? null : Math.max(0, state.remainingMs),
-        pendingFinish: complete,
-      };
+      if (state.status !== "playing") return state;
+      const entry = state.order[state.currentIndex];
+      if (!entry || state.answers[entry.id] || !isAcceptedAnswer(entry, action.value)) return state;
+      const answers = { ...state.answers, [entry.id]: entry.romaji };
+      const nextIndex = nextUnansweredIndex(state.order, answers, state.currentIndex, 1);
+      if (nextIndex === null) return { ...state, answers, status: "ended", endReason: "completed" };
+      return { ...state, answers, currentIndex: nextIndex };
     }
-    case "wrong": {
-      if (state.phase !== "playing") return state;
-      const prompt = state.sequence[state.currentIndex];
-      if (!prompt) return state;
-      const promptKey = entryKey(prompt);
-      if (promptKey === action.entryId || state.answered[promptKey]) return state;
-      const currentWrong = state.wrongAttempts[promptKey] ?? [];
-      if (currentWrong.includes(action.entryId)) return state;
-      return {
-        ...state,
-        wrong: state.wrong + 1,
-        wrongAttempts: {
-          ...state.wrongAttempts,
-          [promptKey]: [...currentWrong, action.entryId],
-        },
-      };
+    case "select": {
+      if (state.status !== "playing" || action.index < 0 || action.index >= state.order.length) return state;
+      const entry = state.order[action.index];
+      if (!entry || state.answers[entry.id]) return state;
+      return { ...state, currentIndex: action.index };
     }
-    case "tick": {
-      if (state.phase !== "playing" || state.startedAt === null) return state;
-      const elapsedMs = action.now - state.startedAt;
-      if (state.settings?.timer === "practice" || state.remainingMs === null) {
-        return { ...state, elapsedMs };
-      }
-      const remainingMs = Math.max(0, (timerDuration(state.settings?.timer ?? "practice") ?? 0) - elapsedMs);
-      if (remainingMs <= 0) return finishState({ ...state, elapsedMs }, action.now, "timedOut");
-      return { ...state, elapsedMs, remainingMs };
+    case "next": {
+      if (state.status !== "playing") return state;
+      const index = nextUnansweredIndex(state.order, state.answers, state.currentIndex, 1);
+      return index === null ? state : { ...state, currentIndex: index };
     }
+    case "previous": {
+      if (state.status !== "playing") return state;
+      const index = nextUnansweredIndex(state.order, state.answers, state.currentIndex, -1);
+      return index === null ? state : { ...state, currentIndex: index };
+    }
+    case "pause":
+      return state.status === "playing" ? { ...state, status: "paused" } : state;
+    case "resume":
+      return state.status === "paused" ? { ...state, status: "playing" } : state;
     case "giveUp":
-      if (state.phase !== "playing") return state;
-      return finishState(state, action.now, "gaveUp");
-    case "finish": {
-      if (state.phase !== "playing" || !state.pendingFinish || state.startedAt === null) return state;
-      return {
-        ...state,
-        phase: "finished",
-        elapsedMs: Date.now() - state.startedAt,
-        finishReason: "completed",
-      };
+      return state.status === "playing" || state.status === "paused" ? endState(state, "gaveUp") : state;
+    case "tick": {
+      if (state.status !== "playing") return state;
+      const secondsLeft = Math.max(0, state.secondsLeft - 1);
+      if (secondsLeft <= 0) return { ...state, secondsLeft: 0, status: "ended", endReason: "timedOut" };
+      return { ...state, secondsLeft };
     }
-    case "reset":
-      return initialState();
     default:
       return state;
   }
 }
 
-export function initialGameState(): GameState {
+export function initialQuizState(): QuizState {
   return initialState();
-}
-
-export function getResult(state: GameState) {
-  if (!state.settings || state.startedAt === null) return null;
-  return buildResult(
-    state.sequence,
-    state.answered,
-    state.correct,
-    state.elapsedMs,
-    state.finishReason ?? "completed",
-  );
 }
