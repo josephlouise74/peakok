@@ -19,8 +19,11 @@ function AdCard({ ad }: { ad: Ad }) {
         />
         <span className="side-ad-badge">{ad.sponsoredLabel}</span>
       </div>
-      <div className="side-ad-card__footer">
-        <p className="side-ad-card__alt">{ad.alt}</p>
+      <div className="side-ad-card__body">
+        <p className="side-ad-card__brand">{ad.brand}</p>
+        <h3 className="side-ad-card__title">{ad.title}</h3>
+        <p className="side-ad-card__desc">{ad.description}</p>
+        <span className="side-ad-card__cta">{ad.ctaLabel}</span>
       </div>
     </article>
   );
