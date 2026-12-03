@@ -1,11 +1,15 @@
 "use client";
 
+import { memo } from "react";
 import { columnsForOrder } from "../game/logic";
-import type { QuizState } from "../types";
+import type { HiraganaEntry, QuizState } from "../types";
 
 interface KanaGridProps {
-  state: QuizState;
+  answers: QuizState["answers"];
+  highlightId: string | null;
   onSelect: (index: number) => void;
+  order: readonly HiraganaEntry[];
+  status: QuizState["status"];
 }
 
 function rowClassName(selectable: boolean, current: boolean, answered: boolean, revealed: boolean): string {
@@ -18,11 +22,11 @@ function rowClassName(selectable: boolean, current: boolean, answered: boolean, 
   ].filter(Boolean).join(" ");
 }
 
-export function KanaGrid({ state, onSelect }: KanaGridProps) {
-  const rows = state.order.map((entry, index) => ({ entry, index }));
+// props are kept referentially stable between timer ticks so the memo
+// skips re-rendering all 46 rows once per second while playing
+export const KanaGrid = memo(function KanaGrid({ answers, highlightId, onSelect, order, status }: KanaGridProps) {
+  const rows = order.map((entry, index) => ({ entry, index }));
   const columns = columnsForOrder(rows);
-  const currentEntry = state.order[state.currentIndex];
-  const currentId = state.status === "playing" || state.status === "paused" ? currentEntry?.id : null;
 
   return (
     <div className="quiz-table-wrap">
@@ -34,15 +38,15 @@ export function KanaGrid({ state, onSelect }: KanaGridProps) {
               <span>English Syllable</span>
             </div>
             {column.map(({ entry, index }) => {
-              const answered = Boolean(state.answers[entry.id]);
-              const revealed = state.status === "ended" && !answered;
-              const selectable = state.status === "playing" && !answered;
+              const answered = Boolean(answers[entry.id]);
+              const revealed = status === "ended" && !answered;
+              const selectable = status === "playing" && !answered;
               const answerText = answered || revealed ? entry.romaji : "";
               return (
                 <button
                   key={entry.id}
                   type="button"
-                  className={rowClassName(selectable, entry.id === currentId, answered, revealed)}
+                  className={rowClassName(selectable, entry.id === highlightId, answered, revealed)}
                   aria-disabled={!selectable}
                   aria-label={`${entry.kana}: ${answerText || "unanswered"}`}
                   tabIndex={selectable ? 0 : -1}
@@ -60,4 +64,4 @@ export function KanaGrid({ state, onSelect }: KanaGridProps) {
       </div>
     </div>
   );
-}
+});

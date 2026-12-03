@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, GraduationCap, Pause, Play } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, GraduationCap, PartyPopper, Pause, Play } from "lucide-react";
+import { Confetti } from "./Confetti";
 import { KanaGrid } from "./KanaGrid";
 import { LearnChart } from "./LearnChart";
 import { formatClock, isAcceptedAnswer, scoreForAnswers, timeUsedSeconds } from "../game/logic";
@@ -30,6 +31,8 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
   const isPlaying = state.status === "playing";
   const isPaused = state.status === "paused";
   const showGameControls = isPlaying || isPaused;
+  // only highlight a row while the game is live; ended/idle grids stay flat
+  const highlightId = showGameControls ? currentEntry?.id ?? null : null;
 
   useEffect(() => {
     if (state.status === "playing") {
@@ -59,11 +62,20 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
 
   function handleInputChange(value: string) {
     if (isPlaying && currentEntry && !state.answers[currentEntry.id] && isAcceptedAnswer(currentEntry, value)) {
+      // a short buzz makes each correct keystroke feel rewarding on phones
+      window.navigator.vibrate?.(12);
       clearInputAndDispatch({ type: "answer", value });
       return;
     }
     setInput(value);
   }
+
+  // stable identity keeps the memoized grid from re-rendering on timer ticks
+  const handleSelectRow = useCallback((index: number) => {
+    setInput("");
+    dispatch({ type: "select", index });
+    inputRef.current?.focus();
+  }, [dispatch]);
 
   return (
     <main className="quiz-screen">
@@ -110,7 +122,7 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
               </button>
             </div>
             <div className="quiz-topbar__stats">
-              <div className="quiz-stat"><span>Score</span><strong>{score}/{total}</strong></div>
+              <div className="quiz-stat"><span>Score</span><strong key={score}>{score}/{total}</strong></div>
               <button
                 type="button"
                 className="quiz-pause-button"
@@ -148,13 +160,22 @@ export function QuizScreen({ state, dispatch }: QuizScreenProps) {
 
       {state.status === "ended" && (
         <div className="quiz-end-banner" role="status">
+          {state.endReason === "completed" && <PartyPopper size={20} aria-hidden="true" />}
           <strong>{endReasonLabel(state.endReason)}</strong>
           <span>{score}/{total}</span>
           <span>Time used {formatClock(timeUsedSeconds(state.secondsLeft))}</span>
         </div>
       )}
 
-      <KanaGrid state={state} onSelect={(index) => navigateAndFocus({ type: "select", index })} />
+      {state.status === "ended" && state.endReason === "completed" && <Confetti />}
+
+      <KanaGrid
+        answers={state.answers}
+        highlightId={highlightId}
+        onSelect={handleSelectRow}
+        order={state.order}
+        status={state.status}
+      />
 
       {learnOpen && (
         <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
