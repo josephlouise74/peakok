@@ -135,19 +135,28 @@ function uniqueOptions(correct: string, candidates: readonly string[], limit = 3
   return picked;
 }
 
+function readingCandidateTier(candidate: { sameCategory: boolean; compact: boolean }): number {
+  return (candidate.sameCategory ? 0 : 2) + (candidate.compact ? 0 : 1);
+}
+
 function kanjiMeaningQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]): QuizQuestion {
   const correct = entry.meaning;
-  const sameCategory = pool.filter((c) => c.character !== entry.character && c.category === entry.category);
-  const others = pool.filter((c) => c.character !== entry.character && c.category !== entry.category);
-  const distractors = uniqueOptions(
-    correct,
-    shuffle([...sameCategory, ...others]).map((c) => c.meaning),
+  const sameCategory = shuffle(
+    pool
+      .filter((c) => c.character !== entry.character && c.category === entry.category)
+      .map((c) => c.meaning),
   );
+  const others = shuffle(
+    pool
+      .filter((c) => c.character !== entry.character && c.category !== entry.category)
+      .map((c) => c.meaning),
+  );
+  const distractors = uniqueOptions(correct, [...sameCategory, ...others]);
   const options = shuffle([correct, ...distractors]);
   return {
     itemId: entry.character,
     prompt: entry.character,
-    promptHint: `${entry.example.word} (${entry.example.reading}) — ${entry.example.meaning}`,
+    promptHint: `${entry.example.word} (${entry.example.reading})`,
     speak: entry.example.word,
     options,
     answerIndex: options.indexOf(correct),
@@ -159,13 +168,22 @@ function kanjiMeaningQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]
 function kanjiReadingQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]): QuizQuestion {
   const correct = kanjiPrimaryReading(entry);
   const ownReadings = new Set(kanjiAllReadings(entry));
-  // distractors are other kanji's readings; a reading that is also a valid
-  // reading of the prompt kanji is excluded so options are never ambiguous
   const candidates = pool
     .filter((c) => c.character !== entry.character)
-    .flatMap((c) => kanjiAllReadings(c))
-    .filter((reading) => !ownReadings.has(reading));
-  const distractors = uniqueOptions(correct, shuffle(candidates));
+    .flatMap((c) =>
+      [...c.onyomi, ...c.kunyomi].map((reading) => ({
+        value: reading.romaji,
+        sameCategory: c.category === entry.category,
+        compact: reading.kana.length <= 3,
+      })),
+    )
+    .filter((candidate) => candidate.value !== correct && !ownReadings.has(candidate.value));
+  const distractors = uniqueOptions(
+    correct,
+    shuffle(candidates)
+      .sort((a, b) => readingCandidateTier(a) - readingCandidateTier(b))
+      .map((candidate) => candidate.value),
+  );
   const options = shuffle([correct, ...distractors]);
   return {
     itemId: entry.character,
