@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, GraduationCap, PartyPopper, Pause, Play } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Flag, GraduationCap, PartyPopper, Pause, Play } from "lucide-react";
 import { Confetti } from "./Confetti";
 import { buildTyperPool } from "../data/typer";
 import { getDeck } from "../data/decks";
@@ -162,6 +162,8 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
   const [keyboardInset, setKeyboardInset] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLElement>(null);
   const isCompact = useSyncExternalStore(
     subscribeMedia(COMPACT_QUERY),
     mediaSnapshot(COMPACT_QUERY),
@@ -177,6 +179,7 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
   const highlightId = showGameControls ? (currentEntry?.id ?? null) : null;
   const columnCount = isCompact ? TYPE_ROMAJI_COMPACT_COLUMNS : TYPE_ROMAJI_COLUMNS;
   const poolEmpty = state.pool.length === 0;
+  const keyboardCompact = isCompact && keyboardInset > 150;
 
   // keep the romaji input focused while a round is live (auto-advance, resume)
   useEffect(() => {
@@ -191,8 +194,28 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
     const row = gridRef.current.querySelector<HTMLElement>(`[data-row-index="${state.currentIndex}"]`);
     if (!row) return;
     const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
-    row.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+    row.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
   }, [state.currentIndex, showGameControls]);
+
+  // publish the sticky bar's bottom edge so rows can scroll just beneath it
+  useEffect(() => {
+    const bar = barRef.current;
+    const screen = screenRef.current;
+    if (!bar || !screen || !showGameControls) return;
+    const stickyTop = parseFloat(getComputedStyle(bar).top) || 0;
+    screen.style.setProperty("--typer-bar-offset", `${stickyTop + bar.offsetHeight + 8}px`);
+  }, [keyboardInset, isCompact, showGameControls, state.status]);
+
+  // collapsing answered rows shifts content above the current row; re-align
+  // once the collapse transition has finished so it never slides under the bar
+  useEffect(() => {
+    if (!showGameControls) return;
+    const id = window.setTimeout(() => {
+      const row = gridRef.current?.querySelector<HTMLElement>(`[data-row-index="${state.currentIndex}"]`);
+      row?.scrollIntoView({ block: "start", behavior: "auto" });
+    }, 260);
+    return () => window.clearTimeout(id);
+  }, [score, showGameControls, state.currentIndex]);
 
   // single countdown interval, only while playing
   useEffect(() => {
@@ -272,9 +295,9 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
   const columns = columnsForOrder(rows, columnCount);
 
   return (
-    <main className="screen typer-screen" style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}>
+    <main ref={screenRef} className="screen typer-screen" style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}>
       {showGameControls ? (
-        <div className="typer-bar">
+        <div ref={barRef} className={keyboardCompact ? "typer-bar typer-bar--kbd" : "typer-bar"}>
           <div className="typer-prompt">
             <span className="font-kana">{currentEntry ? `${currentEntry.glyph}:` : ""}</span>
             {currentEntry?.hint ? <span className="typer-prompt__hint">{currentEntry.hint}</span> : null}
@@ -337,14 +360,15 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
             </div>
             <button
               type="button"
-              className="typer-give-up"
+              className={keyboardCompact ? "typer-icon-btn tactile" : "typer-give-up"}
+              aria-label={keyboardCompact ? "Give Up" : undefined}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 setInput("");
                 typerDispatch({ type: "giveUp" });
               }}
             >
-              Give Up
+              {keyboardCompact ? <Flag size={18} aria-hidden="true" /> : "Give Up"}
             </button>
           </div>
         </div>
@@ -380,6 +404,18 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
               <strong>{formatClock(state.secondsLeft)}</strong>
             </div>
           </div>
+        </div>
+      )}
+
+      {showGameControls && total > 0 && (
+        <div
+          className="typer-progress"
+          role="progressbar"
+          aria-valuenow={score}
+          aria-valuemax={total}
+          aria-label="Progress"
+        >
+          <div className="typer-progress__fill" style={{ width: `${(score / total) * 100}%` }} />
         </div>
       )}
 
@@ -463,7 +499,10 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
                       {entry.glyph}
                       {entry.hint ? <span className="typer-hint">{entry.hint}</span> : null}
                     </span>
-                    <span className="typer-answer">{answerText}</span>
+                    <span className="typer-answer">
+                      {answered && <Check size={12} aria-hidden="true" />}
+                      {answerText}
+                    </span>
                   </button>
                 );
               })}

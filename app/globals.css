@@ -1180,6 +1180,21 @@ h2 {
   background: var(--danger-surface);
 }
 
+.typer-progress {
+  height: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+
+.typer-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
 .typer-end-banner {
   display: flex;
   flex-wrap: wrap;
@@ -1285,6 +1300,7 @@ h2 {
   background: transparent;
   cursor: default;
   text-align: center;
+  scroll-margin-top: var(--typer-bar-offset, 7rem);
 }
 
 .typer-row:last-child {
@@ -1344,6 +1360,33 @@ h2 {
 
 .typer-row.is-answered .typer-answer {
   color: var(--success);
+}
+
+.typer-row.is-answered .typer-kana,
+.typer-row.is-answered .typer-answer {
+  min-height: 29px;
+  transition:
+    min-height 200ms ease,
+    padding 200ms ease,
+    font-size 200ms ease,
+    color 200ms ease;
+}
+
+.typer-row.is-answered .typer-kana {
+  padding: 0.125rem;
+  color: #b8b0a8;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.typer-row.is-answered .typer-hint {
+  display: none;
+}
+
+.typer-row.is-answered .typer-answer {
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
 }
 
 .typer-row.is-revealed .typer-answer {
@@ -1435,6 +1478,51 @@ h2 {
     font-size: 0.875rem;
     min-height: 44px;
   }
+
+  .typer-row.is-answered .typer-kana,
+  .typer-row.is-answered .typer-answer {
+    min-height: 25px;
+  }
+
+  .typer-row.is-answered .typer-kana {
+    font-size: 0.9rem;
+  }
+}
+
+/* compact sticky bar while the on-screen keyboard is open */
+.typer-bar--kbd {
+  gap: 0.375rem;
+  padding: 0.25rem;
+}
+
+.typer-bar--kbd .typer-prompt {
+  font-size: 1.25rem;
+}
+
+.typer-bar--kbd .typer-prompt__hint {
+  display: none;
+}
+
+.typer-bar--kbd .typer-stat {
+  min-width: 3.5rem;
+  padding: 0.125rem 0.375rem;
+}
+
+.typer-bar--kbd .typer-stat strong {
+  font-size: 0.95rem;
+}
+
+.typer-bar--kbd .typer-input {
+  height: 44px;
+  font-size: 1rem;
+}
+
+.typer-bar--kbd .typer-nav-btn,
+.typer-bar--kbd .typer-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-bottom-width: 3px;
+  border-radius: 0.75rem;
 }
 
 /* ---------- responsive ---------- */
