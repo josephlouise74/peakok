@@ -1,6 +1,6 @@
 import { buildQuestions, SURVIVAL_MAX_LIVES, SURVIVAL_TARGET_CORRECT } from "../data/decks";
 import { pointsFor } from "./scoring";
-import type { AppAction, AppState, AnswerRecord, GameMode, Screen } from "../types";
+import type { AppAction, AppState, AnswerRecord, RoundMode, Screen } from "../types";
 
 function initialState(): AppState {
   return {
@@ -39,12 +39,12 @@ export function initialAppState(): AppState {
   return initialState();
 }
 
-function roundScreenFor(mode: GameMode | null): Screen {
+function roundScreenFor(mode: RoundMode | null): Screen {
   return mode === "survival" ? "survival" : "quiz";
 }
 
 function freshRound(state: AppState, now: number): AppState {
-  if (!state.deckId || !state.mode || state.mode === "study") return state;
+  if (!state.deckId || !state.mode || state.mode === "study" || state.mode === "typeRomaji") return state;
   const questions = buildQuestions(
     state.deckId,
     state.mode,
@@ -167,6 +167,18 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "chooseMode": {
       if (!state.deckId) return state;
+      if (action.mode === "typeRomaji") {
+        if (state.deckId !== "hiragana") return state;
+        return {
+          ...clearRoundFields(state),
+          screen: "typer",
+          mode: "typeRomaji",
+          deckId: state.deckId,
+          studyFilter: null,
+          studyIds: null,
+          selectedEntryId: null,
+        };
+      }
       if (action.mode === "study") {
         return {
           ...clearRoundFields(state),

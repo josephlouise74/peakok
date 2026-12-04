@@ -30,7 +30,7 @@ export const DECKS: readonly Deck[] = [
     count: 71,
     quizCount: 71,
     colorToken: "--deck-hiragana",
-    modes: ["study", "speedrun", "survival"],
+    modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
     hasChallengeChoice: false,
   },

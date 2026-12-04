@@ -6,6 +6,7 @@ import { DeckScreen } from "../../src/components/DeckScreen";
 import { StudyScreen } from "../../src/components/StudyScreen";
 import { GameScreen } from "../../src/components/GameScreen";
 import { SummaryScreen } from "../../src/components/SummaryScreen";
+import { TypeRomajiScreen } from "../../src/components/TypeRomajiScreen";
 import { TopBar } from "../../src/components/TopBar";
 import { getDeckEntries } from "../../src/data/decks";
 import { answerFeedback, applyFeedback } from "../../src/game/feedback";
@@ -178,13 +179,14 @@ export function GameApp() {
   return (
     <>
       <TopBar state={state} dispatch={dispatch} />
-      <div className="app-main">
+      <div className={state.screen === "typer" ? "app-main app-main--wide" : "app-main"}>
         {state.screen === "lobby" && <LobbyScreen state={state} dispatch={dispatch} save={save} />}
         {state.screen === "deck" && <DeckScreen state={state} dispatch={dispatch} save={save} />}
         {state.screen === "study" && <StudyScreen state={state} dispatch={dispatch} />}
         {(state.screen === "quiz" || state.screen === "survival") && (
           <GameScreen state={state} dispatch={dispatch} />
         )}
+        {state.screen === "typer" && <TypeRomajiScreen dispatch={dispatch} />}
         {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} />}
       </div>
     </>

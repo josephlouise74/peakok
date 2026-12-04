@@ -1,8 +1,8 @@
 export type DeckId = "hiragana" | "katakana" | "kanji-n5";
-export type GameMode = "study" | "speedrun" | "survival";
+export type GameMode = "study" | "speedrun" | "survival" | "typeRomaji";
 export type RoundMode = "speedrun" | "survival";
 export type KanjiChallenge = "meaning" | "reading";
-export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "summary";
+export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary";
 export type ThemePref = "light" | "dark" | "system";
 
 export type KanaScript = "hiragana" | "katakana";

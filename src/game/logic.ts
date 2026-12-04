@@ -1,3 +1,9 @@
+import type { KanaEntry } from "../types";
+
+export const TYPE_ROMAJI_SECONDS = 180;
+export const TYPE_ROMAJI_COLUMNS = 4;
+export const TYPE_ROMAJI_COMPACT_COLUMNS = 2;
+
 export function shuffle<T>(items: readonly T[], random: () => number = Math.random): T[] {
   const result = [...items];
   for (let index = result.length - 1; index > 0; index -= 1) {
@@ -20,4 +26,49 @@ export function formatClock(totalSeconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
   return `${minutes.toString().padStart(2, "0")}:${remainder.toString().padStart(2, "0")}`;
+}
+
+export function normalizeRomaji(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function isAcceptedKanaAnswer(entry: KanaEntry, value: string): boolean {
+  const normalized = normalizeRomaji(value);
+  return normalized.length > 0 && entry.accepted.includes(normalized);
+}
+
+export function nextUnansweredIndex(
+  order: readonly KanaEntry[],
+  answers: Record<string, string>,
+  fromIndex: number,
+  direction: 1 | -1 = 1,
+): number | null {
+  const length = order.length;
+  if (length === 0) return null;
+  for (let offset = 1; offset <= length; offset += 1) {
+    const index = (((fromIndex + direction * offset) % length) + length) % length;
+    if (!answers[order[index].id]) return index;
+  }
+  return null;
+}
+
+/** Split an ordered list into `columnCount` columns filled column-by-column.
+ *  Each column holds up to ceil(n / columnCount) rows, so the last column(s)
+ *  end up shorter (46 entries / 4 columns → 12, 12, 12, 10). */
+export function columnsForOrder<T>(order: readonly T[], columnCount: number): T[][] {
+  if (order.length === 0 || columnCount < 1) return [];
+  const rowsPerColumn = Math.ceil(order.length / columnCount);
+  const columns: T[][] = [];
+  for (let start = 0; start < order.length; start += rowsPerColumn) {
+    columns.push(order.slice(start, start + rowsPerColumn));
+  }
+  return columns;
+}
+
+export function scoreForAnswers(answers: Record<string, string>): number {
+  return Object.keys(answers).length;
+}
+
+export function timeUsedSeconds(secondsLeft: number): number {
+  return Math.max(0, TYPE_ROMAJI_SECONDS - secondsLeft);
 }

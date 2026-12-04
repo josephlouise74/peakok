@@ -16,6 +16,8 @@ function backAction(state: AppState): AppAction {
     case "deck":
     case "study":
       return state.screen === "study" ? { type: "navigate", screen: "deck" } : { type: "exitToLobby" };
+    case "typer":
+      return { type: "navigate", screen: "deck" };
     case "quiz":
     case "survival":
     case "summary":
