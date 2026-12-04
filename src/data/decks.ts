@@ -261,6 +261,24 @@ function kanjiQuestion(
     : kanjiMeaningQuestion(entry, pool, choiceCount);
 }
 
+/** Listening challenge: same options/distractors/mastery kind as the
+ *  underlying meaning/reading question, but the prompt is audio-only —
+ *  the kanji glyph is hidden until the round is reviewed. */
+function kanjiListeningQuestion(
+  entry: KanjiN5Entry,
+  pool: readonly KanjiN5Entry[],
+  kind: QuestionKind,
+  choiceCount: number,
+): QuizQuestion {
+  const base = kanjiQuestion(entry, pool, kind, choiceCount);
+  return {
+    ...base,
+    prompt: "🔊",
+    promptHint: kind === "reading" ? "Listen — pick the romaji" : "Listen — pick the meaning",
+    listen: true,
+  };
+}
+
 /** Combined mastery level (0 = unseen/weakest … 4 = strongest) used for
  *  weighted ordering: weaker kanji come first, ties stay random. */
 export type MasteryLevels = Readonly<Record<string, number>>;
@@ -296,6 +314,8 @@ export interface BuildQuestionsOptions {
   /** kanji only: when the pool is restricted (poolIds), cycle it until this
    *  many questions are built so small custom sets still get full rounds */
   targetCount?: number;
+  /** listening challenge fallback when questionKind doesn't specify one */
+  listenKind?: "meaning" | "reading" | null;
   random?: () => number;
 }
 
@@ -317,6 +337,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
     choiceCount = 4,
     masteryLevels = null,
     targetCount,
+    listenKind = null,
     random = Math.random,
   } = options;
 
@@ -354,6 +375,20 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
   // distractors always come from the FULL kanji dataset — a restricted pool
   // would leave tiny sets with too few (or zero) plausible choices
   const distractorPool = getDeckEntries(deckId, includeDakuten) as readonly KanjiN5Entry[];
+
+  if (challenge === "listening") {
+    // questionKind (pack/custom/survival overrides) wins; "mixed" alternates;
+    // otherwise the deck-level listenKind chooses meaning vs romaji options
+    const fallback: QuestionKind =
+      questionKind === "reading" || questionKind === "meaning"
+        ? questionKind
+        : listenKind ?? "meaning";
+    return selected.map((entry, index) => {
+      const kind: QuestionKind =
+        questionKind === "mixed" ? (index % 2 === 0 ? "meaning" : "reading") : fallback;
+      return kanjiListeningQuestion(entry, distractorPool, kind, choiceCount);
+    });
+  }
 
   const baseKind: QuestionKind =
     questionKind === "mixed"

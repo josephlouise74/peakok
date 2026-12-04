@@ -592,6 +592,10 @@ h2 {
   gap: 0.5rem;
 }
 
+.segmented--sub {
+  margin-top: 0.5rem;
+}
+
 .segmented__btn {
   min-height: 44px;
   border: 1px solid var(--border);

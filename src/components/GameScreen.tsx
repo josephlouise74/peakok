@@ -35,6 +35,15 @@ export function GameScreen({ state, dispatch }: GameScreenProps) {
     return () => window.clearInterval(id);
   }, [state.questionDeadline, state.committed]);
 
+  // listening questions: auto-play the prompt audio once per question
+  const listenKey = question ? `${state.roundId}:${state.currentIndex}` : null;
+  useEffect(() => {
+    if (question?.listen && question.speak && !state.committed) {
+      speakJapanese(question.speak);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by question position, not object identity
+  }, [listenKey, state.committed]);
+
   if (!question) return null;
 
   const timeLeft = state.questionDeadline ? Math.max(0, state.questionDeadline - now) : 0;
@@ -55,11 +64,13 @@ export function GameScreen({ state, dispatch }: GameScreenProps) {
           {question.promptHint && <p className="prompt-card__hint">{question.promptHint}</p>}
           {state.committed && question.revealKana && (
             <p className="prompt-card__hint prompt-card__reveal">
+              {question.listen ? `${question.itemId} · ` : ""}
               {question.revealKana} · {question.answerLabel}
             </p>
           )}
         </div>
-        {question.speak && (state.committed || question.kind !== "reading") && (
+        {question.speak &&
+          (question.listen || state.committed || question.kind !== "reading") && (
           <button
             type="button"
             className="icon-button"

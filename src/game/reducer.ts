@@ -43,6 +43,7 @@ function initialState(): AppState {
     deckId: null,
     mode: null,
     challenge: null,
+    listenKind: "meaning",
     includeDakuten: true,
     studyFilter: null,
     studyIds: null,
@@ -117,6 +118,7 @@ function freshRound(state: AppState, now: number): AppState {
     choiceCount: config?.choiceCount ?? 4,
     masteryLevels: kanjiLevels(state),
     targetCount: config?.targetCount,
+    listenKind: state.listenKind,
   });
   if (questions.length === 0) return state;
   const ramp = config?.ramp ?? null;
@@ -315,6 +317,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "selectChallenge":
       return state.deckId === "kanji-n5" ? { ...state, challenge: action.challenge } : state;
+
+    case "setListenKind":
+      return state.deckId === "kanji-n5" ? { ...state, listenKind: action.kind } : state;
 
     case "setDakuten":
       return { ...state, includeDakuten: action.include };

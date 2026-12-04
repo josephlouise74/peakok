@@ -57,7 +57,7 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
         <section className="option-group">
           <h2>Challenge type</h2>
           <div className="segmented" role="group" aria-label="Kanji challenge type">
-            {(["meaning", "reading"] as const).map((challenge) => (
+            {(["meaning", "reading", "listening"] as const).map((challenge) => (
               <button
                 key={challenge}
                 type="button"
@@ -65,10 +65,29 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
                 aria-pressed={state.challenge === challenge}
                 onClick={() => dispatch({ type: "selectChallenge", challenge })}
               >
-                {challenge === "meaning" ? "Meaning → pick English" : "Reading → pick romaji"}
+                {challenge === "meaning"
+                  ? "Meaning → pick English"
+                  : challenge === "reading"
+                    ? "Reading → pick romaji"
+                    : "Listening → pick by ear"}
               </button>
             ))}
           </div>
+          {state.challenge === "listening" && (
+            <div className="segmented segmented--sub" role="group" aria-label="Listening answer type">
+              {(["meaning", "reading"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`segmented__btn${state.listenKind === kind ? " is-active" : ""}`}
+                  aria-pressed={state.listenKind === kind}
+                  onClick={() => dispatch({ type: "setListenKind", kind })}
+                >
+                  {kind === "meaning" ? "Hear → pick meaning" : "Hear → pick romaji"}
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

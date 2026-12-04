@@ -1,7 +1,7 @@
 export type DeckId = "hiragana" | "katakana" | "kanji-n5";
 export type GameMode = "study" | "speedrun" | "survival" | "typeRomaji";
 export type RoundMode = "speedrun" | "survival";
-export type KanjiChallenge = "meaning" | "reading";
+export type KanjiChallenge = "meaning" | "reading" | "listening";
 export type QuestionKind = "meaning" | "reading";
 export type PackQuizKind = QuestionKind | "mixed";
 export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary" | "packs" | "learn" | "survivalSetup" | "customSet";
@@ -174,6 +174,8 @@ export interface QuizQuestion {
   accepted?: readonly string[];
   /** kana reading revealed only after the answer is committed */
   revealKana?: string;
+  /** audio-only prompt (listening challenge): auto-plays `speak`, kanji hidden */
+  listen?: boolean;
 }
 
 export interface AnswerRecord {
@@ -191,6 +193,8 @@ export interface AppState {
   deckId: DeckId | null;
   mode: GameMode | null;
   challenge: KanjiChallenge | null;
+  /** what a listening question asks for: meaning or romaji options */
+  listenKind: "meaning" | "reading";
   includeDakuten: boolean;
   studyFilter: string | null;
   /** when set, study screen shows only these item ids (e.g. missed items) */
@@ -274,6 +278,7 @@ export type AppAction =
   | { type: "openDeck"; deckId: DeckId }
   | { type: "selectMode"; mode: GameMode }
   | { type: "selectChallenge"; challenge: KanjiChallenge }
+  | { type: "setListenKind"; kind: "meaning" | "reading" }
   | { type: "setDakuten"; include: boolean }
   | { type: "setStudyFilter"; filter: string | null }
   | { type: "openMissedStudy" }
