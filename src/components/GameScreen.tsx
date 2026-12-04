@@ -59,7 +59,7 @@ export function GameScreen({ state, dispatch }: GameScreenProps) {
             </p>
           )}
         </div>
-        {question.speak && (
+        {question.speak && (state.committed || question.kind !== "reading") && (
           <button
             type="button"
             className="icon-button"
