@@ -557,6 +557,9 @@ h2 {
 /* ---------- deck screen ---------- */
 
 .link-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
   border: 0;
   background: none;
   color: var(--muted);
@@ -691,7 +694,7 @@ h2 {
 }
 
 .chip {
-  min-height: 36px;
+  min-height: 40px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
@@ -1702,6 +1705,39 @@ h2 {
   }
 }
 
+/* short viewports (small phones, landscape): tighten gameplay screens so
+   prompt + options + feedback fit without scrolling */
+@media (max-height: 700px) {
+  .game-screen {
+    gap: 0.625rem;
+    padding-top: 0.5rem;
+  }
+
+  .prompt-card {
+    min-height: 7rem;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+
+  .prompt-card__glyph {
+    font-size: clamp(2.5rem, 13vw, 4rem);
+  }
+
+  .option-btn {
+    min-height: 48px;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .learn-card {
+    padding: 0.875rem 0.75rem;
+  }
+
+  .learn-card__glyph {
+    font-size: clamp(3rem, 15vw, 4.5rem);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2109,8 +2145,8 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 85%, transparent);

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Inter, Noto_Sans_JP } from "next/font/google";
 import "./globals.css";
 
@@ -89,8 +90,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             }),
           }}
         />
-        <script
-          async
+        <Script
+          id="adsense"
+          strategy="afterInteractive"
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2163045877780738"
           crossOrigin="anonymous"
         />
