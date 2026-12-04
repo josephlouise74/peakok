@@ -23,6 +23,8 @@ const KIND_OPTIONS: { value: PackQuizKind; label: string }[] = [
   { value: "mixed", label: "Mixed" },
 ];
 
+const ALL_KANJI_IDS = KANJI_N5.map((entry) => entry.character);
+
 export function CustomSetScreen({ state, dispatch, save }: CustomSetScreenProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -66,11 +68,22 @@ export function CustomSetScreen({ state, dispatch, save }: CustomSetScreenProps)
     dispatch({ type: "toggleCustomChar", character });
   }
 
-  function selectAllShown() {
-    dispatch({
-      type: "setCustomSelection",
-      characters: [...new Set([...state.customSelection, ...shown.map((e) => e.character)])],
-    });
+  const allShownSelected =
+    shown.length > 0 && shown.every((entry) => selected.has(entry.character));
+  const allDeckSelected = KANJI_N5.every((entry) => selected.has(entry.character));
+
+  /** Bulk select/deselect: adds the ids when not all are selected, removes
+   *  exactly those ids when they all are — other selections are preserved. */
+  function applyBulk(ids: readonly string[], deselect: boolean) {
+    if (deselect) {
+      const drop = new Set(ids);
+      dispatch({
+        type: "setCustomSelection",
+        characters: state.customSelection.filter((c) => !drop.has(c)),
+      });
+    } else {
+      dispatch({ type: "setCustomSelection", characters: [...state.customSelection, ...ids] });
+    }
   }
 
   const defaultSetName = `Set ${state.customSets.length + 1}`;
@@ -249,8 +262,20 @@ export function CustomSetScreen({ state, dispatch, save }: CustomSetScreenProps)
           </button>
         </div>
         <div className="custom-set-bulk">
-          <button type="button" className="link-back" onClick={selectAllShown}>
-            Select all shown ({shown.length})
+          <button
+            type="button"
+            className="link-back"
+            onClick={() => applyBulk(shown.map((e) => e.character), allShownSelected)}
+            disabled={shown.length === 0}
+          >
+            {allShownSelected ? "Deselect shown" : `Select all shown (${shown.length})`}
+          </button>
+          <button
+            type="button"
+            className="link-back"
+            onClick={() => applyBulk(ALL_KANJI_IDS, allDeckSelected)}
+          >
+            {allDeckSelected ? "Deselect all" : `Select all (${KANJI_N5.length})`}
           </button>
           <button
             type="button"
