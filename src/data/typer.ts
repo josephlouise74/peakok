@@ -1,5 +1,5 @@
 import { getDeckEntries, kanjiAllReadings, kanjiPrimaryReading } from "./decks";
-import { normalizeRomaji } from "../game/logic";
+import { romajiVariants } from "../game/logic";
 import type { DeckId, DeckEntry, KanaEntry, KanjiN5Entry, TypeRomajiEntry } from "../types";
 
 function isKanaEntry(entry: DeckEntry): entry is KanaEntry {
@@ -19,12 +19,15 @@ function kanaTyperEntry(entry: KanaEntry): TypeRomajiEntry {
 }
 
 function kanjiTyperEntry(entry: KanjiN5Entry): TypeRomajiEntry {
-  // Accept every valid onyomi/kunyomi romaji — rejecting a correct reading
+  // Accept every valid onyomi/kunyomi romaji plus typed variants
+  // (kunrei/hepburn, long vowels, sokuon) — rejecting a correct reading
   // would feel unfair. The cell/prompt/reveal always shows the primary
   // reading (kunyomi[0] ?? onyomi[0]) as `canonical`.
-  const accepted = [...new Set(kanjiAllReadings(entry).map(normalizeRomaji))].filter(
-    (reading) => reading.length > 0,
-  );
+  const accepted = [
+    ...new Set(
+      kanjiAllReadings(entry).flatMap((reading) => romajiVariants(reading)),
+    ),
+  ].filter((reading) => reading.length > 0);
   return {
     id: `kanji-${entry.character}`,
     glyph: entry.character,

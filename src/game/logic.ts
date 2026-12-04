@@ -41,6 +41,92 @@ export function normalizeRomaji(value: string): string {
   return value.trim().toLowerCase();
 }
 
+/** Kunrei ↔ Hepburn kana romanization swaps. Each rule is applied
+ *  independently to the base form so variants don't cascade. */
+const ROMAJI_SWAPS: readonly (readonly [RegExp, string])[] = [
+  [/shi/g, "si"],
+  [/si/g, "shi"],
+  [/chi/g, "ti"],
+  [/ti/g, "chi"],
+  [/tsu/g, "tu"],
+  [/tu/g, "tsu"],
+  [/fu/g, "hu"],
+  [/hu/g, "fu"],
+  [/ji/g, "zi"],
+  [/zi/g, "ji"],
+  [/di/g, "ji"],
+  [/sya/g, "sha"],
+  [/sha/g, "sya"],
+  [/syu/g, "shu"],
+  [/shu/g, "syu"],
+  [/syo/g, "sho"],
+  [/sho/g, "syo"],
+  [/tya/g, "cha"],
+  [/cha/g, "tya"],
+  [/tyu/g, "chu"],
+  [/chu/g, "tyu"],
+  [/tyo/g, "cho"],
+  [/cho/g, "tyo"],
+  [/zya/g, "ja"],
+  [/ja/g, "zya"],
+  [/zyu/g, "ju"],
+  [/ju/g, "zyu"],
+  [/zyo/g, "jo"],
+  [/jo/g, "zyo"],
+  [/dya/g, "ja"],
+  [/wo/g, "o"],
+];
+
+/** Sokuon (geminate) consonants that may be doubled/undoubled. `n` is
+ *  excluded because nn marks ん, not a sokuon. */
+const SOKUON = /([bcdfghjklmnpqrstvwxz])\1/g;
+const SINGLE_BEFORE_VOWEL = /([bcdfghjklmnpqrstvwxz])(?=[aeiou])/g;
+
+const MAX_VARIANTS = 32;
+
+/** All acceptable typed romaji variants for a canonical reading:
+ *  kunrei/hepburn swaps, long-vowel equivalences (ou/oo/o, uu/u, ii/i),
+ *  and sokuon doubling/undoubling. Used for free-text input only —
+ *  multiple-choice correctness stays index-based. */
+export function romajiVariants(romaji: string): string[] {
+  const base = normalizeRomaji(romaji);
+  if (!base) return [];
+  const out = new Set<string>([base]);
+
+  // kana-system swaps, one rule at a time
+  for (const [pattern, replacement] of ROMAJI_SWAPS) {
+    const variant = base.replace(pattern, replacement);
+    if (variant !== base) out.add(variant);
+  }
+
+  // long-vowel and sokuon variants, applied to everything collected so far
+  const snapshot = [...out];
+  for (const value of snapshot) {
+    for (const variant of [
+      value.replace(/ou/g, "oo"),
+      value.replace(/ou/g, "o"),
+      value.replace(/oo/g, "ou"),
+      value.replace(/oo/g, "o"),
+      value.replace(/uu/g, "u"),
+      value.replace(/ii/g, "i"),
+      value.replace(SOKUON, "$1"),
+    ]) {
+      if (variant && variant !== value) out.add(variant);
+      if (out.size >= MAX_VARIANTS) return [...out];
+    }
+    // sokuon insertion: double each single consonant before a vowel
+    const singles = [...value.matchAll(SINGLE_BEFORE_VOWEL)];
+    for (const match of singles) {
+      if (out.size >= MAX_VARIANTS) return [...out];
+      const index = match.index ?? 0;
+      // skip if already part of a geminate
+      if (value[index - 1] === match[1] || value[index + 1] === match[1]) continue;
+      out.add(`${value.slice(0, index)}${match[1]}${value.slice(index)}`);
+    }
+  }
+  return [...out];
+}
+
 export function isAcceptedRomajiAnswer(entry: { accepted: readonly string[] }, value: string): boolean {
   const normalized = normalizeRomaji(value);
   return normalized.length > 0 && entry.accepted.includes(normalized);

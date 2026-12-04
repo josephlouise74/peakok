@@ -2,6 +2,7 @@ import { HIRAGANA_ENTRIES } from "./hiragana";
 import { KATAKANA_ENTRIES } from "./katakana";
 import { KANJI_N5 } from "./kanjiN5";
 import { shuffle } from "../game/logic";
+import { romajiVariants } from "../game/logic";
 import type {
   Deck,
   DeckId,
@@ -9,6 +10,9 @@ import type {
   KanaEntry,
   KanjiChallenge,
   KanjiN5Entry,
+  KanjiReading,
+  PackQuizKind,
+  QuestionKind,
   QuizQuestion,
 } from "../types";
 
@@ -90,7 +94,7 @@ function isKanaEntry(entry: DeckEntry): entry is KanaEntry {
   return "kana" in entry;
 }
 
-function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[]): QuizQuestion {
+function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[], choiceCount: number): QuizQuestion {
   const others = pool.filter((candidate) => candidate.id !== entry.id);
   // prefer distractors from the same gojuon row, then same script type, then any
   const sameRow = new Set(others.filter((c) => c.row === entry.row).map((c) => c.id));
@@ -99,7 +103,7 @@ function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[]): QuizQuestio
   const distractors = shuffle(others)
     .sort((a, b) => tier(a) - tier(b))
     .filter((c, index, arr) => arr.findIndex((x) => x.romaji === c.romaji) === index)
-    .slice(0, 3);
+    .slice(0, choiceCount - 1);
   const options = shuffle([entry.romaji, ...distractors.map((c) => c.romaji)]);
   return {
     itemId: entry.id,
@@ -116,13 +120,14 @@ export function kanjiAllReadings(entry: KanjiN5Entry): string[] {
   return [...entry.onyomi, ...entry.kunyomi].map((reading) => reading.romaji);
 }
 
-/** Primary reading used as the correct answer for the Reading challenge:
- *  prefer the first kunyomi (most N5 words use kun readings), else onyomi. */
+/** Primary reading used as the canonical display/reveal romaji for a kanji:
+ *  first kunyomi (most N5 words use kun readings), else first onyomi.
+ *  All readings in the dataset are full-word forms, never stems. */
 export function kanjiPrimaryReading(entry: KanjiN5Entry): string {
   return (entry.kunyomi[0] ?? entry.onyomi[0])?.romaji ?? "";
 }
 
-function uniqueOptions(correct: string, candidates: readonly string[], limit = 3): string[] {
+function uniqueOptions(correct: string, candidates: readonly string[], limit: number): string[] {
   const seen = new Set([correct]);
   const picked: string[] = [];
   for (const candidate of candidates) {
@@ -139,7 +144,11 @@ function readingCandidateTier(candidate: { sameCategory: boolean; compact: boole
   return (candidate.sameCategory ? 0 : 2) + (candidate.compact ? 0 : 1);
 }
 
-function kanjiMeaningQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]): QuizQuestion {
+function kanjiMeaningQuestion(
+  entry: KanjiN5Entry,
+  pool: readonly KanjiN5Entry[],
+  choiceCount: number,
+): QuizQuestion {
   const correct = entry.meaning;
   const sameCategory = shuffle(
     pool
@@ -151,22 +160,53 @@ function kanjiMeaningQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]
       .filter((c) => c.character !== entry.character && c.category !== entry.category)
       .map((c) => c.meaning),
   );
-  const distractors = uniqueOptions(correct, [...sameCategory, ...others]);
+  const distractors = uniqueOptions(correct, [...sameCategory, ...others], choiceCount - 1);
   const options = shuffle([correct, ...distractors]);
   return {
     itemId: entry.character,
     prompt: entry.character,
-    promptHint: `${entry.example.word} (${entry.example.reading})`,
+    promptHint: `Meaning of ${entry.example.word} (${entry.example.reading})`,
     speak: entry.example.word,
     options,
     answerIndex: options.indexOf(correct),
     answerLabel: correct,
     itemLabel: entry.character,
+    kind: "meaning",
   };
 }
 
-function kanjiReadingQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]): QuizQuestion {
-  const correct = kanjiPrimaryReading(entry);
+interface ReadingTarget {
+  reading: KanjiReading;
+  label: string;
+}
+
+/** Pick the specific reading a Reading question tests: prefer the reading
+ *  used by the example word (labeled with the word), else the first
+ *  kunyomi, else the first onyomi. */
+function kanjiReadingTarget(entry: KanjiN5Entry): ReadingTarget {
+  const exampleKana = entry.example.reading;
+  const byExample = [...entry.kunyomi, ...entry.onyomi].find((x) => x.kana === exampleKana);
+  if (byExample) {
+    return { reading: byExample, label: `Reading of ${entry.example.word} (${exampleKana})` };
+  }
+  if (entry.kunyomi.length > 0) {
+    return { reading: entry.kunyomi[0], label: `Kunyomi of ${entry.character}` };
+  }
+  return { reading: entry.onyomi[0], label: `Onyomi of ${entry.character}` };
+}
+
+function romajiVariantSet(romaji: string): Set<string> {
+  return new Set(romajiVariants(romaji));
+}
+
+function kanjiReadingQuestion(
+  entry: KanjiN5Entry,
+  pool: readonly KanjiN5Entry[],
+  choiceCount: number,
+): QuizQuestion {
+  const { reading: target, label } = kanjiReadingTarget(entry);
+  const correct = target.romaji;
+  const correctVariants = romajiVariantSet(correct);
   const ownReadings = new Set(kanjiAllReadings(entry));
   const candidates = pool
     .filter((c) => c.character !== entry.character)
@@ -177,56 +217,128 @@ function kanjiReadingQuestion(entry: KanjiN5Entry, pool: readonly KanjiN5Entry[]
         compact: reading.kana.length <= 3,
       })),
     )
-    .filter((candidate) => candidate.value !== correct && !ownReadings.has(candidate.value));
+    .filter((candidate) => {
+      if (candidate.value === correct || ownReadings.has(candidate.value)) return false;
+      // never offer a romaji variant of the correct answer as a distractor
+      for (const variant of romajiVariantSet(candidate.value)) {
+        if (correctVariants.has(variant)) return false;
+      }
+      return true;
+    });
   const distractors = uniqueOptions(
     correct,
     shuffle(candidates)
       .sort((a, b) => readingCandidateTier(a) - readingCandidateTier(b))
       .map((candidate) => candidate.value),
+    choiceCount - 1,
   );
   const options = shuffle([correct, ...distractors]);
   return {
     itemId: entry.character,
     prompt: entry.character,
-    promptHint: entry.meaning,
+    promptHint: label,
     speak: entry.example.word,
     options,
     answerIndex: options.indexOf(correct),
     answerLabel: correct,
     itemLabel: entry.character,
+    kind: "reading",
+    accepted: [...correctVariants],
   };
+}
+
+function kanjiQuestion(
+  entry: KanjiN5Entry,
+  pool: readonly KanjiN5Entry[],
+  kind: QuestionKind,
+  choiceCount: number,
+): QuizQuestion {
+  return kind === "reading"
+    ? kanjiReadingQuestion(entry, pool, choiceCount)
+    : kanjiMeaningQuestion(entry, pool, choiceCount);
+}
+
+/** Combined mastery level (0 = unseen/weakest … 4 = strongest) used for
+ *  weighted ordering: weaker kanji come first, ties stay random. */
+export type MasteryLevels = Readonly<Record<string, number>>;
+
+function kanjiLevel(entry: KanjiN5Entry, levels: MasteryLevels | null | undefined): number {
+  return levels?.[entry.character] ?? 0;
+}
+
+/** Weakest-first ordering: shuffle, then stable-sort by mastery level so
+ *  low-level kanji lead and equal levels stay random. Never repeats a kanji
+ *  until the pool is exhausted (each entry appears exactly once). */
+function kanjiWeightedOrder(
+  pool: readonly KanjiN5Entry[],
+  levels: MasteryLevels | null | undefined,
+  random: () => number,
+): KanjiN5Entry[] {
+  return shuffle(pool, random).sort((a, b) => kanjiLevel(a, levels) - kanjiLevel(b, levels));
+}
+
+export interface BuildQuestionsOptions {
+  deckId: DeckId;
+  mode: "speedrun" | "survival";
+  challenge: KanjiChallenge | null;
+  includeDakuten: boolean;
+  /** restrict the pool to these item ids (kanji characters or kana entry
+   *  ids); null/undefined = whole deck pool */
+  poolIds?: readonly string[] | null;
+  /** kanji question mix; null falls back to `challenge` then "meaning" */
+  questionKind?: PackQuizKind | null;
+  choiceCount?: 4 | 6;
+  /** per-character combined mastery levels for weighted ordering */
+  masteryLevels?: MasteryLevels | null;
+  random?: () => number;
 }
 
 /**
  * Build the question list for a round.
- * - speedrun: fixed-size sample (20 kana / 10 kanji)
- * - survival: the full eligible pool, shuffled (round ends at 15 correct or 0 lives)
+ * - speedrun: fixed-size sample (20 kana / 10 kanji) unless poolIds narrows it
+ * - survival / pack quizzes: the full eligible pool (round ends at 15 correct,
+ *   0 lives, or pool exhaustion)
+ * Ordering is weakest-first by mastery so review targets lead.
  */
-export function buildQuestions(
-  deckId: DeckId,
-  mode: "speedrun" | "survival",
-  challenge: KanjiChallenge | null,
-  includeDakuten: boolean,
-  random: () => number = Math.random,
-): QuizQuestion[] {
-  const entries = getDeckEntries(deckId, includeDakuten);
-  const effectiveChallenge: KanjiChallenge =
-    deckId === "kanji-n5" ? challenge ?? "meaning" : "meaning";
+export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
+  const {
+    deckId,
+    mode,
+    challenge,
+    includeDakuten,
+    poolIds = null,
+    questionKind = null,
+    choiceCount = 4,
+    masteryLevels = null,
+    random = Math.random,
+  } = options;
+
+  const idSet = poolIds ? new Set(poolIds) : null;
 
   if (deckId !== "kanji-n5") {
-    const kanaPool = entries.filter(isKanaEntry);
+    let kanaPool = getDeckEntries(deckId, includeDakuten).filter(isKanaEntry);
+    if (idSet) kanaPool = kanaPool.filter((entry) => idSet.has(entry.id));
     const shuffled = shuffle(kanaPool, random);
-    const count = mode === "speedrun" ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
-    return shuffled.slice(0, count).map((entry) => kanaQuestion(entry, kanaPool));
+    const count =
+      mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
+    return shuffled.slice(0, count).map((entry) => kanaQuestion(entry, kanaPool, choiceCount));
   }
 
-  const kanjiPool = entries as readonly KanjiN5Entry[];
-  const shuffled = shuffle(kanjiPool, random);
-  const count = mode === "speedrun" ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
-  const selected = shuffled.slice(0, count);
-  return selected.map((entry) =>
-    effectiveChallenge === "reading"
-      ? kanjiReadingQuestion(entry, kanjiPool)
-      : kanjiMeaningQuestion(entry, kanjiPool),
-  );
+  let kanjiPool = [...(getDeckEntries(deckId, includeDakuten) as readonly KanjiN5Entry[])];
+  if (idSet) kanjiPool = kanjiPool.filter((entry) => idSet.has(entry.character));
+  const ordered = kanjiWeightedOrder(kanjiPool, masteryLevels, random);
+  const count =
+    mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
+  const selected = ordered.slice(0, count);
+
+  const baseKind: QuestionKind =
+    questionKind === "mixed"
+      ? "meaning"
+      : questionKind ?? challenge ?? "meaning";
+
+  return selected.map((entry, index) => {
+    const kind: QuestionKind =
+      questionKind === "mixed" ? (index % 2 === 0 ? "meaning" : "reading") : baseKind;
+    return kanjiQuestion(entry, kanjiPool, kind, choiceCount);
+  });
 }

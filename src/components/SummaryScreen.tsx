@@ -5,14 +5,16 @@ import { Confetti } from "./Confetti";
 import { speakJapanese } from "../game/speech";
 import { formatMs } from "../game/logic";
 import { getDeck } from "../data/decks";
+import { isKanjiMastered } from "../game/mastery";
 import { KANJI_N5 } from "../data/kanjiN5";
 import { HIRAGANA_ENTRIES } from "../data/hiragana";
 import { KATAKANA_ENTRIES } from "../data/katakana";
-import type { AppAction, AppState } from "../types";
+import type { AppAction, AppState, SaveData } from "../types";
 
 interface SummaryScreenProps {
   state: AppState;
   dispatch: (action: AppAction) => void;
+  save: SaveData;
 }
 
 function headline(state: AppState): string {
@@ -34,10 +36,19 @@ function speakFor(itemId: string, deckId: string | null): void {
   speakJapanese(entry?.kana ?? itemId);
 }
 
-export function SummaryScreen({ state, dispatch }: SummaryScreenProps) {
+export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
   const accuracy = state.answeredCount > 0 ? Math.round((state.correctCount / state.answeredCount) * 100) : 0;
   const deck = state.deckId ? getDeck(state.deckId) : null;
   const showConfetti = state.mode === "speedrun" || (state.mode === "survival" && state.correctCount >= 15 && state.lives > 0);
+
+  // kanji pack progress: mastered count within the round's pool, delta vs
+  // the snapshot taken when the round started
+  const poolIds = state.deckId === "kanji-n5" ? state.roundConfig?.poolIds ?? null : null;
+  const masteredNow = poolIds
+    ? poolIds.filter((id) => isKanjiMastered(save.kanjiMastery[id])).length
+    : 0;
+  const newlyMastered = poolIds ? Math.max(0, masteredNow - state.packStartMastered) : 0;
+  const poolProgress = poolIds && poolIds.length > 0 ? Math.round((masteredNow / poolIds.length) * 100) : 0;
 
   return (
     <main className="screen summary-screen">
@@ -64,6 +75,23 @@ export function SummaryScreen({ state, dispatch }: SummaryScreenProps) {
           <strong>{formatMs(state.elapsedMs)}</strong>
         </div>
       </div>
+
+      {poolIds && (
+        <section className="summary__pool" aria-label="Pack progress">
+          <div className="summary__pool-head">
+            <span>Pack mastery</span>
+            <strong>
+              {masteredNow}/{poolIds.length} · {poolProgress}%
+            </strong>
+          </div>
+          <span className="mastery__bar" role="progressbar" aria-valuenow={poolProgress} aria-valuemin={0} aria-valuemax={100}>
+            <span className="mastery__fill" style={{ width: `${poolProgress}%` }} />
+          </span>
+          {newlyMastered > 0 && (
+            <p className="summary__newly">★ {newlyMastered} kanji newly mastered</p>
+          )}
+        </section>
+      )}
 
       {state.mistakes.length > 0 && (
         <section className="missed" aria-label="Missed items">
@@ -109,6 +137,15 @@ export function SummaryScreen({ state, dispatch }: SummaryScreenProps) {
             onClick={() => dispatch({ type: "openMissedStudy" })}
           >
             <BookOpen size={18} aria-hidden="true" /> Study missed
+          </button>
+        )}
+        {state.deckId === "kanji-n5" && state.mistakes.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "startWeakRound", now: Date.now() })}
+          >
+            <RotateCcw size={18} aria-hidden="true" /> Review weak kanji
           </button>
         )}
       </div>

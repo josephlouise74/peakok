@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Flame, Heart, Keyboard, type LucideIcon } from "lucide-react";
+import { BookOpen, Flame, Heart, Keyboard, Layers, type LucideIcon } from "lucide-react";
 import { DECKS, getBasicCount, getDeck, SPEEDRUN_QUESTION_COUNT } from "../data/decks";
 import { buildTyperPool } from "../data/typer";
 import type { AppAction, AppState, GameMode, KanjiChallenge, SaveData } from "../types";
@@ -97,6 +97,17 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
       )}
 
       <section className="mode-grid" aria-label="Choose a mode">
+        {deck.id === "kanji-n5" && (
+          <button
+            type="button"
+            className="mode-card tactile"
+            onClick={() => dispatch({ type: "openPacks" })}
+          >
+            <span className="mode-card__icon"><Layers size={22} aria-hidden="true" /></span>
+            <span className="mode-card__name">Kanji Packs</span>
+            <span className="mode-card__desc">Learn in packs, unlock as you master</span>
+          </button>
+        )}
         {MODES.filter(({ mode }) => deck.modes.includes(mode)).map(({ mode, name, description, icon: Icon }) => {
           const best = bestFor(save, deck.id, mode, deck.hasChallengeChoice ? state.challenge : null);
           const modeDescription =
@@ -108,7 +119,11 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
               key={mode}
               type="button"
               className="mode-card tactile"
-              onClick={() => dispatch({ type: "chooseMode", mode, now: Date.now() })}
+              onClick={() =>
+                mode === "survival"
+                  ? dispatch({ type: "openSurvivalSetup" })
+                  : dispatch({ type: "chooseMode", mode, now: Date.now() })
+              }
             >
               <span className="mode-card__icon"><Icon size={22} aria-hidden="true" /></span>
               <span className="mode-card__name">{name}</span>
@@ -120,8 +135,8 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
       </section>
 
       <p className="deck-note">
-        Speedrun: {SPEEDRUN_QUESTION_COUNT[deck.id]} questions · Survival: answer 15
-        correctly before losing 3 hearts.
+        Speedrun: {SPEEDRUN_QUESTION_COUNT[deck.id]} questions · Survival: configurable —
+        pool, hearts, timer, and ramp.
       </p>
     </main>
   );

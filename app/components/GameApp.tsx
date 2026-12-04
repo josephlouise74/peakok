@@ -7,10 +7,14 @@ import { StudyScreen } from "../../src/components/StudyScreen";
 import { GameScreen } from "../../src/components/GameScreen";
 import { SummaryScreen } from "../../src/components/SummaryScreen";
 import { TypeRomajiScreen } from "../../src/components/TypeRomajiScreen";
+import { PackScreen } from "../../src/components/PackScreen";
+import { LearnScreen } from "../../src/components/LearnScreen";
+import { SurvivalSetupScreen } from "../../src/components/SurvivalSetupScreen";
 import { TopBar } from "../../src/components/TopBar";
 import { getDeckEntries } from "../../src/data/decks";
 import { answerFeedback, applyFeedback } from "../../src/game/feedback";
 import { appReducer, initialAppState } from "../../src/game/reducer";
+import { recordKanjiAnswer } from "../../src/game/mastery";
 import { defaultSave, loadSave, writeSave } from "../../src/game/save";
 import { playSfx, setSfxMuted } from "../../src/game/sfx";
 import { applyTheme } from "../../src/game/theme";
@@ -38,6 +42,29 @@ export function GameApp() {
       setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, sound: !prev.prefs.sound } }));
     } else if (action.type === "setTheme") {
       setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, theme: action.theme } }));
+    } else if (action.type === "setPackSize") {
+      setSave((prev) => ({ ...prev, packSize: action.size }));
+    } else if (action.type === "updateSurvivalPref") {
+      setSave((prev) => ({
+        ...prev,
+        survivalPrefs: { ...prev.survivalPrefs, ...action.patch },
+      }));
+    } else if (action.type === "markMastery") {
+      setSave((prev) => ({
+        ...prev,
+        kanjiMastery: {
+          ...prev.kanjiMastery,
+          [action.itemId]: recordKanjiAnswer(
+            prev.kanjiMastery[action.itemId],
+            action.kind,
+            action.correct,
+            Date.now(),
+          ),
+        },
+      }));
+    } else if (action.type === "timeout") {
+      playSfx("wrong");
+      navigator.vibrate?.([40, 60, 40]);
     }
   }, [baseDispatch]);
 
@@ -56,6 +83,34 @@ export function GameApp() {
   useEffect(() => {
     if (hydrated) writeSave(save);
   }, [save, hydrated]);
+
+  // keep reducer-side mirrors (kanjiMastery, packSize, survivalPrefs,
+  // seenCorrect) in sync so pool resolution always uses fresh data
+  useEffect(() => {
+    if (hydrated) dispatch({ type: "syncSave", save });
+  }, [save, hydrated, dispatch]);
+
+  // per-question timer: fire `timeout` when the deadline passes
+  useEffect(() => {
+    if (
+      state.questionDeadline === null ||
+      state.committed ||
+      state.roundEnded ||
+      (state.screen !== "quiz" && state.screen !== "survival")
+    ) {
+      return;
+    }
+    const delay = Math.max(0, state.questionDeadline - Date.now());
+    const id = window.setTimeout(() => dispatch({ type: "timeout", now: Date.now() }), delay);
+    return () => window.clearTimeout(id);
+  }, [
+    state.questionDeadline,
+    state.committed,
+    state.roundEnded,
+    state.screen,
+    state.currentIndex,
+    dispatch,
+  ]);
 
   // apply theme to <html> and keep sfx mute in sync; re-apply on OS theme changes
   useEffect(() => {
@@ -90,12 +145,26 @@ export function GameApp() {
           changed = true;
         }
       }
-      if (!changed) return prev;
+      if (!changed && deckId !== "kanji-n5") return prev;
       const total = quizTotal(deckId);
+      const kanjiMastery = { ...prev.kanjiMastery };
+      if (deckId === "kanji-n5") {
+        for (const answer of fresh) {
+          kanjiMastery[answer.itemId] = recordKanjiAnswer(
+            kanjiMastery[answer.itemId],
+            answer.kind ?? "meaning",
+            answer.isCorrect,
+            Date.now(),
+          );
+        }
+      }
       return {
         ...prev,
-        seenCorrect: { ...prev.seenCorrect, [deckId]: seen },
-        mastery: { ...prev.mastery, [deckId]: total > 0 ? Math.round((seen.length / total) * 100) : 0 },
+        seenCorrect: changed ? { ...prev.seenCorrect, [deckId]: seen } : prev.seenCorrect,
+        mastery: changed
+          ? { ...prev.mastery, [deckId]: total > 0 ? Math.round((seen.length / total) * 100) : 0 }
+          : prev.mastery,
+        kanjiMastery,
       };
     });
   }, [state.answers, state.deckId]);
@@ -149,7 +218,7 @@ export function GameApp() {
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
       if (state.screen === "quiz" || state.screen === "survival") {
-        if (/^[1-4]$/.test(event.key)) {
+        if (/^[1-6]$/.test(event.key)) {
           const feedback = answerFeedback(state, Number(event.key) - 1);
           if (feedback) applyFeedback(feedback, dispatch);
         } else if (event.key === "r" || event.key === "R") {
@@ -194,7 +263,12 @@ export function GameApp() {
             dispatch={dispatch}
           />
         )}
-        {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} />}
+        {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} save={save} />}
+        {state.screen === "packs" && <PackScreen state={state} dispatch={dispatch} save={save} />}
+        {state.screen === "learn" && <LearnScreen state={state} dispatch={dispatch} save={save} />}
+        {state.screen === "survivalSetup" && (
+          <SurvivalSetupScreen state={state} dispatch={dispatch} save={save} />
+        )}
       </div>
     </>
   );

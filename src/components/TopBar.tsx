@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowLeft, Flame, Heart, Moon, Sun, Volume2, VolumeX } from "lucide-react";
-import { getDeck } from "../data/decks";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Ellipsis, Flame, Heart, Monitor, Moon, Sun, Volume2, VolumeX } from "lucide-react";
+import { getDeck, SURVIVAL_MAX_LIVES, SURVIVAL_TARGET_CORRECT } from "../data/decks";
 import { formatMs } from "../game/logic";
 import { useIsDark } from "../game/theme";
 import type { AppAction, AppState } from "../types";
@@ -18,6 +19,12 @@ function backAction(state: AppState): AppAction {
       return state.screen === "study" ? { type: "navigate", screen: "deck" } : { type: "exitToLobby" };
     case "typer":
       return { type: "navigate", screen: "deck" };
+    case "packs":
+      return { type: "navigate", screen: "deck" };
+    case "learn":
+      return { type: "navigate", screen: "packs" };
+    case "survivalSetup":
+      return { type: "navigate", screen: "deck" };
     case "quiz":
     case "survival":
     case "summary":
@@ -31,47 +38,135 @@ function showBack(state: AppState): boolean {
   return state.screen !== "lobby";
 }
 
+function progressLabel(state: AppState): string {
+  if (state.mode === "survival") {
+    return `Correct ${state.correctCount}/${SURVIVAL_TARGET_CORRECT}`;
+  }
+  return `Question ${state.currentIndex + 1}/${state.questions.length}`;
+}
+
+function progressRatio(state: AppState): number {
+  if (state.questions.length === 0) return 0;
+  if (state.mode === "survival") {
+    return Math.min(1, state.correctCount / SURVIVAL_TARGET_CORRECT);
+  }
+  return Math.min(1, state.answeredCount / state.questions.length);
+}
+
+const THEME_OPTIONS = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+] as const;
+
+function TopBarMenu({ state, dispatch }: TopBarProps) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className="topbar__menu" ref={rootRef}>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Menu"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Ellipsis size={20} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="topbar__menu-panel" role="menu" aria-label="Settings">
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={state.soundOn}
+            className="topbar__menu-item"
+            onClick={() => dispatch({ type: "toggleSound" })}
+          >
+            {state.soundOn ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+            <span>Sound {state.soundOn ? "on" : "off"}</span>
+          </button>
+          <div className="topbar__menu-themes" role="group" aria-label="Theme">
+            {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                className={`topbar__menu-theme${state.theme === value ? " is-active" : ""}`}
+                aria-pressed={state.theme === value}
+                onClick={() => dispatch({ type: "setTheme", theme: value })}
+              >
+                <Icon size={16} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TopBar({ state, dispatch }: TopBarProps) {
   const inRound = state.screen === "quiz" || state.screen === "survival";
   const deck = state.deckId ? getDeck(state.deckId) : null;
-  const isDark = useIsDark();
 
   return (
     <header className="topbar">
-      <div className="topbar__left">
-        {showBack(state) && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Back"
-            onClick={() => dispatch(backAction(state))}
-          >
-            <ArrowLeft size={20} aria-hidden="true" />
-          </button>
-        )}
-        {deck && state.screen !== "lobby" && (
-          <span className="deck-badge" style={{ borderColor: `var(${deck.colorToken})` }}>
-            <span className="deck-badge__dot" style={{ background: `var(${deck.colorToken})` }} />
-            {deck.nativeName}
-          </span>
-        )}
-      </div>
+      <div className="topbar__row topbar__row--main">
+        <div className="topbar__left">
+          {showBack(state) && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Back"
+              onClick={() => dispatch(backAction(state))}
+            >
+              <ArrowLeft size={20} aria-hidden="true" />
+            </button>
+          )}
+          {deck && state.screen !== "lobby" && (
+            <span className="deck-badge" style={{ borderColor: `var(${deck.colorToken})` }}>
+              <span className="deck-badge__dot" style={{ background: `var(${deck.colorToken})` }} />
+              {deck.nativeName}
+            </span>
+          )}
+        </div>
 
-      {inRound && (
-        <div className="topbar__stats">
-          <div className="hud-stat">
-            <span>Score</span>
-            <strong key={state.score} className="hud-stat__pop">{state.score}</strong>
+        {inRound && (
+          <div className="topbar__progress">
+            <span className="topbar__progress-label">{progressLabel(state)}</span>
+            <span className="topbar__progress-track" aria-hidden="true">
+              <span
+                className="topbar__progress-fill"
+                style={{ width: `${Math.round(progressRatio(state) * 100)}%` }}
+              />
+            </span>
           </div>
-          <div className="hud-stat hud-stat--combo">
-            <Flame size={16} aria-hidden="true" />
-            <strong key={state.combo} className={state.combo >= 3 ? "hud-stat__combo-fire" : ""}>
-              {state.combo}
-            </strong>
-          </div>
-          {state.mode === "survival" ? (
+        )}
+
+        <div className="topbar__right">
+          {inRound && state.mode === "survival" ? (
             <div className="hud-stat hud-stat--hearts" aria-label={`${state.lives} lives left`}>
-              {Array.from({ length: 3 }, (_, i) => (
+              {Array.from({ length: state.roundConfig?.lives ?? SURVIVAL_MAX_LIVES }, (_, i) => (
                 <Heart
                   key={i}
                   size={18}
@@ -81,34 +176,30 @@ export function TopBar({ state, dispatch }: TopBarProps) {
                 />
               ))}
             </div>
-          ) : (
+          ) : inRound ? (
             <div className="hud-stat">
               <span>Time</span>
               <strong>{formatMs(state.elapsedMs)}</strong>
             </div>
-          )}
+          ) : null}
+          <TopBarMenu state={state} dispatch={dispatch} />
+        </div>
+      </div>
+
+      {inRound && (
+        <div className="topbar__row topbar__row--chips">
+          <span className="hud-stat hud-stat--score" aria-label={`Score ${state.score}`}>
+            <span>Score</span>
+            <strong key={state.score} className="hud-stat__pop">{state.score}</strong>
+          </span>
+          <span className="hud-stat hud-stat--combo">
+            <Flame size={16} aria-hidden="true" />
+            <strong key={state.combo} className={state.combo >= 3 ? "hud-stat__combo-fire" : ""}>
+              {state.combo}
+            </strong>
+          </span>
         </div>
       )}
-
-      <div className="topbar__right">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={state.soundOn ? "Mute sound" : "Unmute sound"}
-          aria-pressed={!state.soundOn}
-          onClick={() => dispatch({ type: "toggleSound" })}
-        >
-          {state.soundOn ? <Volume2 size={20} aria-hidden="true" /> : <VolumeX size={20} aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-          onClick={() => dispatch({ type: "setTheme", theme: isDark ? "light" : "dark" })}
-        >
-          {isDark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
-        </button>
-      </div>
     </header>
   );
 }

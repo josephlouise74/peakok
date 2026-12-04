@@ -11,7 +11,10 @@
       "Exec(codegraph)",
       "Exec(graphify)",
       "Exec(uv tool)",
-      "Exec(true)"
+      "Exec(true)",
+      "Exec(wc)",
+      "Exec(sort)",
+      "Exec(comm)"
     ]
   }
 }

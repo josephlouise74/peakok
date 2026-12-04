@@ -1,4 +1,5 @@
-import type { DeckId, SaveData, ThemePref } from "../types";
+import { DEFAULT_PACK_SIZE } from "../data/packs";
+import type { DeckId, PackSize, SaveData, ThemePref } from "../types";
 
 export const SAVE_KEY = "pekok-save-v1";
 
@@ -11,6 +12,18 @@ export function defaultSave(): SaveData {
     bests: {},
     stats: {},
     seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [] },
+    kanjiMastery: {},
+    survivalPrefs: {
+      pool: "currentPack",
+      customFrom: 1,
+      customTo: 10,
+      ramp: true,
+      questionType: "mixed",
+      lives: 3,
+      choices: 4,
+      timer: "off",
+    },
+    packSize: DEFAULT_PACK_SIZE,
   };
 }
 
@@ -74,12 +87,24 @@ function mergeSave(raw: unknown): SaveData {
     }
   }
 
+  const packSize: PackSize =
+    raw.packSize === 10 || raw.packSize === 20 || raw.packSize === 25
+      ? raw.packSize
+      : base.packSize;
+
   return {
     prefs: { theme, sound: typeof prefs.sound === "boolean" ? prefs.sound : base.prefs.sound },
     mastery,
     bests,
     stats,
     seenCorrect,
+    kanjiMastery: isRecord(raw.kanjiMastery)
+      ? (raw.kanjiMastery as SaveData["kanjiMastery"])
+      : base.kanjiMastery,
+    survivalPrefs: isRecord(raw.survivalPrefs)
+      ? { ...base.survivalPrefs, ...(raw.survivalPrefs as Partial<SaveData["survivalPrefs"]>) }
+      : base.survivalPrefs,
+    packSize,
   };
 }
 

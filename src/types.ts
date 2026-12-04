@@ -2,8 +2,49 @@ export type DeckId = "hiragana" | "katakana" | "kanji-n5";
 export type GameMode = "study" | "speedrun" | "survival" | "typeRomaji";
 export type RoundMode = "speedrun" | "survival";
 export type KanjiChallenge = "meaning" | "reading";
-export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary";
+export type QuestionKind = "meaning" | "reading";
+export type PackQuizKind = QuestionKind | "mixed";
+export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary" | "packs" | "learn" | "survivalSetup";
 export type ThemePref = "light" | "dark" | "system";
+export type PackSize = 10 | 20 | 25;
+export type SurvivalPoolChoice = "currentPack" | "allUnlocked" | "custom" | "weak";
+export type SurvivalTimerChoice = "off" | "10s" | "5s";
+
+export interface SurvivalPrefs {
+  pool: SurvivalPoolChoice;
+  customFrom: number;
+  customTo: number;
+  ramp: boolean;
+  questionType: PackQuizKind;
+  lives: 1 | 3 | 5;
+  choices: 4 | 6;
+  timer: SurvivalTimerChoice;
+}
+
+/** Immutable snapshot of how the current round was configured. */
+export interface RoundConfig {
+  /** kanji characters restricting the pool; null = whole deck pool */
+  poolIds: readonly string[] | null;
+  questionKind: PackQuizKind | null;
+  choiceCount: 4 | 6;
+  lives: number;
+  timerMs: number;
+  /** ramp mode: start pool size, then +step every `every` correct */
+  ramp: { start: number; step: number; every: number } | null;
+}
+
+/** Leitner-style mastery for one kanji, tracked per question kind. */
+export interface KanjiKindMastery {
+  level: number;
+  correct: number;
+  wrong: number;
+  lastSeen: number;
+}
+
+export interface KanjiItemMastery {
+  meaning: KanjiKindMastery;
+  reading: KanjiKindMastery;
+}
 
 export type KanaScript = "hiragana" | "katakana";
 export type KanaType = "basic" | "dakuten" | "handakuten" | "study-only";
@@ -51,6 +92,9 @@ export interface KanjiN5Entry {
   kunyomi: readonly KanjiReading[];
   meaning: string;
   example: KanjiExample;
+  /** true for kanji outside the core JLPT Sensei N5 80 — kept for study/typer
+   *  but excluded from the beginner pack ordering unless appended later */
+  extra?: boolean;
 }
 
 export type DeckEntry = KanaEntry | KanjiN5Entry;
@@ -100,6 +144,10 @@ export interface QuizQuestion {
   answerLabel: string;
   /** short label identifying the item in summaries (kana or kanji) */
   itemLabel: string;
+  /** kanji questions only: which challenge produced this question */
+  kind?: QuestionKind;
+  /** kanji reading questions: all acceptable romaji variants */
+  accepted?: readonly string[];
 }
 
 export interface AnswerRecord {
@@ -109,6 +157,7 @@ export interface AnswerRecord {
   correct: string;
   isCorrect: boolean;
   responseMs: number;
+  kind?: QuestionKind;
 }
 
 export interface AppState {
@@ -144,6 +193,25 @@ export interface AppState {
   soundOn: boolean;
   theme: ThemePref;
   saveLoaded: boolean;
+  // packs / progression
+  /** selected pack index for kanji packs; null = "all unlocked" */
+  selectedPack: number | null;
+  /** kanji characters for the learn screen */
+  learnIds: readonly string[] | null;
+  /** configured round options for pack quizzes / flexible survival */
+  roundConfig: RoundConfig | null;
+  /** ramp mode: how many leading questions are currently unlocked */
+  rampSize: number;
+  /** per-question timer deadline (epoch ms); null = no timer */
+  questionDeadline: number | null;
+  /** pack mastered-count snapshot at round start, for summary deltas */
+  packStartMastered: number;
+  /** mirrors of persisted save fields, kept fresh via `syncSave` so the
+   *  pure reducer can resolve pools without touching localStorage */
+  packSize: PackSize;
+  kanjiMastery: Record<string, KanjiItemMastery>;
+  survivalPrefs: SurvivalPrefs;
+  seenCorrect: Record<DeckId, string[]>;
 }
 
 export interface SaveData {
@@ -156,6 +224,10 @@ export interface SaveData {
   stats: Record<string, { played: number; correct: number; bestCombo: number }>;
   /** item ids answered correctly at least once, per deck */
   seenCorrect: Record<DeckId, string[]>;
+  /** per-kanji mastery, keyed by character, for kanji-n5 */
+  kanjiMastery: Record<string, KanjiItemMastery>;
+  survivalPrefs: SurvivalPrefs;
+  packSize: PackSize;
 }
 
 export type AppAction =
@@ -176,4 +248,16 @@ export type AppAction =
   | { type: "restartRound"; now: number }
   | { type: "toggleSound" }
   | { type: "setTheme"; theme: ThemePref }
+  | { type: "openPacks" }
+  | { type: "selectPack"; index: number | null }
+  | { type: "setPackSize"; size: PackSize }
+  | { type: "startLearn"; now: number }
+  | { type: "startPackQuiz"; kind: PackQuizKind; now: number }
+  | { type: "openSurvivalSetup" }
+  | { type: "updateSurvivalPref"; patch: Partial<SurvivalPrefs> }
+  | { type: "startSurvival"; now: number }
+  | { type: "startWeakRound"; now: number }
+  | { type: "markMastery"; itemId: string; kind: QuestionKind; correct: boolean }
+  | { type: "timeout"; now: number }
+  | { type: "syncSave"; save: SaveData }
   | { type: "exitToLobby" };
