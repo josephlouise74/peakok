@@ -171,6 +171,8 @@ export interface SurvivalPoolContext {
   customTo: number;
   /** kanji characters due for review (weak pool); empty = none */
   weakIds: readonly string[];
+  /** live custom study-set selection for the "mySet" pool choice */
+  customSelection?: readonly string[];
 }
 
 /** Resolve a survival pool choice to kanji characters. Locked packs never
@@ -197,6 +199,10 @@ export function resolveSurvivalPool(
     case "weak":
       ids = [...ctx.weakIds];
       break;
+    case "mySet":
+      // hand-picked kanji bypass pack locks intentionally; empty selection
+      // returns [] so the round simply never starts (option disabled upstream)
+      return [...(ctx.customSelection ?? [])];
   }
   return ids.length > 0 ? ids : unlockedKanjiIdsByLevels(ctx.packs, ctx.levels);
 }

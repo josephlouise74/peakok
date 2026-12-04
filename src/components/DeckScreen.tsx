@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Flame, Heart, Keyboard, Layers, type LucideIcon } from "lucide-react";
+import { BookOpen, Flame, Heart, Keyboard, Layers, ListChecks, type LucideIcon } from "lucide-react";
 import { DECKS, getBasicCount, getDeck, SPEEDRUN_QUESTION_COUNT } from "../data/decks";
 import { buildTyperPool } from "../data/typer";
 import type { AppAction, AppState, GameMode, KanjiChallenge, SaveData } from "../types";
@@ -106,6 +106,17 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
             <span className="mode-card__icon"><Layers size={22} aria-hidden="true" /></span>
             <span className="mode-card__name">Kanji Packs</span>
             <span className="mode-card__desc">Learn in packs, unlock as you master</span>
+          </button>
+        )}
+        {deck.id === "kanji-n5" && (
+          <button
+            type="button"
+            className="mode-card tactile"
+            onClick={() => dispatch({ type: "openCustomSet" })}
+          >
+            <span className="mode-card__icon"><ListChecks size={22} aria-hidden="true" /></span>
+            <span className="mode-card__name">Custom Set</span>
+            <span className="mode-card__desc">Hand-pick kanji to study and quiz</span>
           </button>
         )}
         {MODES.filter(({ mode }) => deck.modes.includes(mode)).map(({ mode, name, description, icon: Icon }) => {

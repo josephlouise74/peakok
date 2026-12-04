@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Ellipsis, Flame, Heart, Monitor, Moon, Sun, Volume2, VolumeX } from "lucide-react";
 import { getDeck, SURVIVAL_MAX_LIVES, SURVIVAL_TARGET_CORRECT } from "../data/decks";
 import { formatMs } from "../game/logic";
-import { useIsDark } from "../game/theme";
 import type { AppAction, AppState } from "../types";
 
 interface TopBarProps {
@@ -22,7 +21,11 @@ function backAction(state: AppState): AppAction {
     case "packs":
       return { type: "navigate", screen: "deck" };
     case "learn":
-      return { type: "navigate", screen: "packs" };
+      return state.learnSource === "custom"
+        ? { type: "navigate", screen: "customSet" }
+        : { type: "navigate", screen: "packs" };
+    case "customSet":
+      return { type: "navigate", screen: "deck" };
     case "survivalSetup":
       return { type: "navigate", screen: "deck" };
     case "quiz":

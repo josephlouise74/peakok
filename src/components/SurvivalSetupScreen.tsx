@@ -18,6 +18,7 @@ const POOL_OPTIONS: { value: SurvivalPoolChoice; label: string; kanjiOnly?: bool
   { value: "allUnlocked", label: "All unlocked" },
   { value: "custom", label: "Custom range", kanjiOnly: true },
   { value: "weak", label: "Weak / unseen only" },
+  { value: "mySet", label: "My study set", kanjiOnly: true },
 ];
 
 const QUESTION_TYPES: { value: PackQuizKind; label: string }[] = [
@@ -52,7 +53,8 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
         selectedPack: state.selectedPack,
         customFrom: prefs.customFrom,
         customTo: prefs.customTo,
-        weakIds: weakKanjiIds(save.kanjiMastery, Date.now()),
+        weakIds: weakKanjiIds(save.kanjiMastery),
+        customSelection: state.customSelection,
       });
       return ids.length;
     }
@@ -63,7 +65,7 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
       ).length;
     }
     return state.deckId ? getDeckEntries(state.deckId, state.includeDakuten).filter((e) => !("quiz" in e) || e.quiz).length : 0;
-  }, [isKanji, prefs, packs, levels, state.selectedPack, state.deckId, state.includeDakuten, save]);
+  }, [isKanji, prefs, packs, levels, state.selectedPack, state.customSelection, state.deckId, state.includeDakuten, save]);
 
   const poolOptions = POOL_OPTIONS.filter((option) => isKanji || !option.kanjiOnly);
 
@@ -87,20 +89,28 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
       <section className="option-group">
         <h2>Question pool</h2>
         <div className="segmented segmented--wrap" role="group" aria-label="Question pool">
-          {poolOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`segmented__btn${prefs.pool === option.value ? " is-active" : ""}`}
-              aria-pressed={prefs.pool === option.value}
-              onClick={() => dispatch({ type: "updateSurvivalPref", patch: { pool: option.value } })}
-            >
-              {option.label}
-            </button>
-          ))}
+          {poolOptions.map((option) => {
+            const disabled = option.value === "mySet" && state.customSelection.length === 0;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                className={`segmented__btn${prefs.pool === option.value ? " is-active" : ""}`}
+                aria-pressed={prefs.pool === option.value}
+                disabled={disabled}
+                title={disabled ? "Pick kanji in Custom Set first" : undefined}
+                onClick={() => dispatch({ type: "updateSurvivalPref", patch: { pool: option.value } })}
+              >
+                {option.label}
+              </button>
+            );
+          })}
         </div>
         {isKanji && prefs.pool === "currentPack" && state.selectedPack === null && (
           <p className="deck-note">No pack selected — using all unlocked kanji.</p>
+        )}
+        {isKanji && prefs.pool === "mySet" && state.customSelection.length === 0 && (
+          <p className="deck-note">Your study set is empty — pick kanji in Custom Set first.</p>
         )}
         {isKanji && prefs.pool === "custom" && (
           <div className="survival-custom">

@@ -290,6 +290,9 @@ export interface BuildQuestionsOptions {
   choiceCount?: 4 | 6;
   /** per-character combined mastery levels for weighted ordering */
   masteryLevels?: MasteryLevels | null;
+  /** kanji only: when the pool is restricted (poolIds), cycle it until this
+   *  many questions are built so small custom sets still get full rounds */
+  targetCount?: number;
   random?: () => number;
 }
 
@@ -310,6 +313,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
     questionKind = null,
     choiceCount = 4,
     masteryLevels = null,
+    targetCount,
     random = Math.random,
   } = options;
 
@@ -329,7 +333,24 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
   const ordered = kanjiWeightedOrder(kanjiPool, masteryLevels, random);
   const count =
     mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
-  const selected = ordered.slice(0, count);
+  let selected = ordered.slice(0, count);
+
+  // restricted pools (custom sets): cycle the weakest-first order until the
+  // target count, re-shuffling ties each cycle, then re-sort by level so
+  // weak kanji still lead the round
+  if (targetCount && idSet && ordered.length > 0 && targetCount > selected.length) {
+    const cycled: KanjiN5Entry[] = [...selected];
+    while (cycled.length < targetCount) {
+      cycled.push(...kanjiWeightedOrder(kanjiPool, masteryLevels, random));
+    }
+    selected = cycled
+      .slice(0, targetCount)
+      .sort((a, b) => kanjiLevel(a, masteryLevels) - kanjiLevel(b, masteryLevels));
+  }
+
+  // distractors always come from the FULL kanji dataset — a restricted pool
+  // would leave tiny sets with too few (or zero) plausible choices
+  const distractorPool = getDeckEntries(deckId, includeDakuten) as readonly KanjiN5Entry[];
 
   const baseKind: QuestionKind =
     questionKind === "mixed"
@@ -339,6 +360,6 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
   return selected.map((entry, index) => {
     const kind: QuestionKind =
       questionKind === "mixed" ? (index % 2 === 0 ? "meaning" : "reading") : baseKind;
-    return kanjiQuestion(entry, kanjiPool, kind, choiceCount);
+    return kanjiQuestion(entry, distractorPool, kind, choiceCount);
   });
 }

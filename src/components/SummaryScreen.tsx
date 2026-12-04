@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw, BookOpen, LayoutGrid, Volume2 } from "lucide-react";
+import { RotateCcw, BookOpen, LayoutGrid, ListChecks, Volume2 } from "lucide-react";
 import { Confetti } from "./Confetti";
 import { speakJapanese } from "../game/speech";
 import { formatMs } from "../game/logic";
@@ -104,8 +104,8 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
         <section className="missed" aria-label="Missed items">
           <h2>Missed ({state.mistakes.length})</h2>
           <ul className="missed__list">
-            {state.mistakes.map((mistake) => (
-              <li key={mistake.itemId}>
+            {state.mistakes.map((mistake, index) => (
+              <li key={`${mistake.itemId}-${index}`}>
                 <span className="missed__item font-kana">{mistake.itemLabel}</span>
                 <span className="missed__answer">→ {mistake.correct}</span>
                 <button
@@ -153,6 +153,30 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
             onClick={() => dispatch({ type: "startWeakRound", now: Date.now() })}
           >
             <RotateCcw size={18} aria-hidden="true" /> Review weak kanji
+          </button>
+        )}
+        {state.roundConfig?.customSet && (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "openCustomSet" })}
+          >
+            <ListChecks size={18} aria-hidden="true" /> Edit selection
+          </button>
+        )}
+        {state.roundConfig?.customSet && state.mistakes.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() =>
+              dispatch({
+                type: "startCustomLearn",
+                now: Date.now(),
+                ids: [...new Set(state.mistakes.map((m) => m.itemId))],
+              })
+            }
+          >
+            <BookOpen size={18} aria-hidden="true" /> Study missed again
           </button>
         )}
       </div>

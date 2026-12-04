@@ -80,7 +80,7 @@ export function masteryLevelMap(
  *  having been answered at least once. */
 export function weakKanjiIds(
   map: Readonly<Record<string, KanjiItemMastery>> | undefined,
-  now: number,
+  now: number = Date.now(),
 ): string[] {
   const ids: string[] = [];
   for (const entry of KANJI_N5) {

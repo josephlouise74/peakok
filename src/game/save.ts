@@ -1,5 +1,6 @@
 import { DEFAULT_PACK_SIZE } from "../data/packs";
-import type { DeckId, PackSize, SaveData, ThemePref } from "../types";
+import { sanitizeCustomSets, sanitizeKanjiIds } from "../data/customSets";
+import type { DeckId, LearnPrefs, PackSize, SaveData, ThemePref } from "../types";
 
 export const SAVE_KEY = "pekok-save-v1";
 
@@ -24,6 +25,9 @@ export function defaultSave(): SaveData {
       timer: "off",
     },
     packSize: DEFAULT_PACK_SIZE,
+    customSets: [],
+    customSelection: [],
+    learnPrefs: { sessionSize: "all", order: "inOrder" },
   };
 }
 
@@ -92,6 +96,19 @@ function mergeSave(raw: unknown): SaveData {
       ? raw.packSize
       : base.packSize;
 
+  const learnPrefsRaw = isRecord(raw.learnPrefs) ? raw.learnPrefs : {};
+  const sessionSize =
+    learnPrefsRaw.sessionSize === 15 ||
+    learnPrefsRaw.sessionSize === 30 ||
+    learnPrefsRaw.sessionSize === 50 ||
+    learnPrefsRaw.sessionSize === "all"
+      ? learnPrefsRaw.sessionSize
+      : base.learnPrefs.sessionSize;
+  const learnPrefs: LearnPrefs = {
+    sessionSize,
+    order: learnPrefsRaw.order === "shuffled" ? "shuffled" : "inOrder",
+  };
+
   return {
     prefs: { theme, sound: typeof prefs.sound === "boolean" ? prefs.sound : base.prefs.sound },
     mastery,
@@ -105,6 +122,11 @@ function mergeSave(raw: unknown): SaveData {
       ? { ...base.survivalPrefs, ...(raw.survivalPrefs as Partial<SaveData["survivalPrefs"]>) }
       : base.survivalPrefs,
     packSize,
+    customSets: sanitizeCustomSets(raw.customSets),
+    customSelection: sanitizeKanjiIds(
+      Array.isArray(raw.customSelection) ? raw.customSelection.filter((c): c is string => typeof c === "string") : [],
+    ),
+    learnPrefs,
   };
 }
 

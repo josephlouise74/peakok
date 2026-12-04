@@ -172,6 +172,17 @@ export const KANJI_CATEGORIES: readonly KanjiCategory[] = [
   "core",
 ];
 
+export const KANJI_CATEGORY_LABELS: Record<KanjiCategory, string> = {
+  numbers: "Numbers",
+  time: "Time",
+  people: "People",
+  body: "Body",
+  nature: "Nature",
+  places: "Places & directions",
+  "verbs-adjectives": "Verbs & adjectives",
+  core: "Core",
+};
+
 export function getKanjiByCategory(category: KanjiCategory): readonly KanjiN5Entry[] {
   return KANJI_N5.filter((entry) => entry.category === category);
 }

@@ -10,6 +10,7 @@ import {
   unlockedKanjiIds,
 } from "../data/packs";
 import { weakKanjiIds } from "../game/mastery";
+import { LearnSessionOptions } from "./LearnSessionOptions";
 import type { AppAction, AppState, PackQuizKind, SaveData } from "../types";
 
 interface PackScreenProps {
@@ -27,7 +28,7 @@ const QUIZ_KINDS: { kind: PackQuizKind; label: string }[] = [
 export function PackScreen({ state, dispatch, save }: PackScreenProps) {
   const packs = useMemo(() => buildPacks(state.packSize), [state.packSize]);
   const mastery = save.kanjiMastery;
-  const weakCount = useMemo(() => weakKanjiIds(mastery, Date.now()).length, [mastery]);
+  const weakCount = useMemo(() => weakKanjiIds(mastery).length, [mastery]);
   const unlockedCount = unlockedKanjiIds(packs, mastery).length;
   const selected = state.selectedPack !== null ? packs[state.selectedPack] ?? null : null;
   const selectedCount = state.selectedPack === null ? unlockedCount : (selected?.characters.length ?? 0);
@@ -133,6 +134,8 @@ export function PackScreen({ state, dispatch, save }: PackScreenProps) {
           );
         })}
       </section>
+
+      <LearnSessionOptions state={state} dispatch={dispatch} save={save} />
 
       <section className="pack-actions" aria-label="Practice selected pack">
         <p className="pack-actions__target">

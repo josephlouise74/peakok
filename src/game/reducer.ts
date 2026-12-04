@@ -10,6 +10,16 @@ import {
   resolveSurvivalPool,
   unlockedKanjiIdsByLevels,
 } from "../data/packs";
+import {
+  customSetTargetCount,
+  duplicateCustomSet,
+  isKanjiCharacter,
+  removeCustomSet,
+  renameCustomSet,
+  sanitizeKanjiIds,
+  toggleKanjiId,
+  upsertCustomSet,
+} from "../data/customSets";
 import { masteryLevelMap, MASTERED_LEVEL, weakKanjiIds } from "../game/mastery";
 import { pointsFor } from "./scoring";
 import { defaultSave } from "./save";
@@ -39,6 +49,8 @@ function initialState(): AppState {
     selectedEntryId: null,
     selectedPack: null,
     learnIds: null,
+    learnSource: null,
+    learnForceAll: false,
     roundConfig: null,
     rampSize: 0,
     questionDeadline: null,
@@ -67,6 +79,9 @@ function initialState(): AppState {
     kanjiMastery: {},
     survivalPrefs: defaults.survivalPrefs,
     seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [] },
+    customSets: defaults.customSets,
+    customSelection: defaults.customSelection,
+    learnPrefs: defaults.learnPrefs,
   };
 }
 
@@ -101,6 +116,7 @@ function freshRound(state: AppState, now: number): AppState {
     questionKind: config?.questionKind ?? null,
     choiceCount: config?.choiceCount ?? 4,
     masteryLevels: kanjiLevels(state),
+    targetCount: config?.targetCount,
   });
   if (questions.length === 0) return state;
   const ramp = config?.ramp ?? null;
@@ -156,6 +172,8 @@ function clearRoundFields(state: AppState): AppState {
     challenge: null,
     studyIds: null,
     learnIds: null,
+    learnSource: null,
+    learnForceAll: false,
     roundConfig: null,
     rampSize: 0,
     questionDeadline: null,
@@ -216,6 +234,7 @@ function survivalConfig(state: AppState, now: number): RoundConfig | null {
       customFrom: prefs.customFrom,
       customTo: prefs.customTo,
       weakIds: weakKanjiIds(state.kanjiMastery, now),
+      customSelection: state.customSelection,
     });
     return {
       poolIds,
@@ -224,6 +243,11 @@ function survivalConfig(state: AppState, now: number): RoundConfig | null {
       lives: prefs.lives,
       timerMs,
       ramp,
+      // tiny custom sets would end at pool exhaustion in a couple of
+      // questions — cycle them like the custom-set quiz does
+      ...(prefs.pool === "mySet" && poolIds.length > 0
+        ? { targetCount: customSetTargetCount(poolIds.length), customSet: true }
+        : {}),
     };
   }
 
@@ -257,6 +281,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         kanjiMastery: action.save.kanjiMastery,
         survivalPrefs: action.save.survivalPrefs,
         seenCorrect: action.save.seenCorrect,
+        customSets: action.save.customSets,
+        customSelection: action.save.customSelection,
+        learnPrefs: action.save.learnPrefs,
         saveLoaded: true,
       };
 
@@ -267,6 +294,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         kanjiMastery: action.save.kanjiMastery,
         survivalPrefs: action.save.survivalPrefs,
         seenCorrect: action.save.seenCorrect,
+        customSets: action.save.customSets,
+        customSelection: action.save.customSelection,
+        learnPrefs: action.save.learnPrefs,
       };
 
     case "navigate":
@@ -367,6 +397,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         mode: null,
         deckId: "kanji-n5",
         learnIds: ids,
+        learnSource: "pack",
+        learnForceAll: false,
       };
     }
 
@@ -423,6 +455,77 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         action.now,
       );
     }
+
+    case "openCustomSet":
+      return state.deckId === "kanji-n5"
+        ? { ...clearRoundFields(state), screen: "customSet" }
+        : state;
+
+    case "toggleCustomChar": {
+      if (!isKanjiCharacter(action.character)) return state;
+      return { ...state, customSelection: toggleKanjiId(state.customSelection, action.character) };
+    }
+
+    case "setCustomSelection":
+      return { ...state, customSelection: sanitizeKanjiIds(action.characters) };
+
+    case "saveCustomSet":
+      return {
+        ...state,
+        customSets: upsertCustomSet(state.customSets, action.name, state.customSelection, action.now),
+      };
+
+    case "renameCustomSet":
+      return { ...state, customSets: renameCustomSet(state.customSets, action.id, action.name, action.now) };
+
+    case "duplicateCustomSet":
+      return { ...state, customSets: duplicateCustomSet(state.customSets, action.id, action.now) };
+
+    case "deleteCustomSet":
+      return { ...state, customSets: removeCustomSet(state.customSets, action.id) };
+
+    case "loadCustomSet": {
+      const set = state.customSets.find((entry) => entry.id === action.id);
+      if (!set) return state;
+      return { ...state, customSelection: sanitizeKanjiIds(set.characters) };
+    }
+
+    case "startCustomLearn": {
+      if (state.deckId !== "kanji-n5") return state;
+      const explicit = action.ids !== undefined;
+      const ids = sanitizeKanjiIds(explicit ? action.ids ?? [] : state.customSelection);
+      if (ids.length === 0) return state;
+      return {
+        ...clearRoundFields(state),
+        screen: "learn",
+        mode: null,
+        deckId: "kanji-n5",
+        learnIds: ids,
+        learnSource: "custom",
+        learnForceAll: explicit,
+      };
+    }
+
+    case "startCustomSetQuiz": {
+      if (state.deckId !== "kanji-n5" || state.customSelection.length === 0) return state;
+      const poolIds = [...state.customSelection];
+      return freshRound(
+        {
+          ...clearRoundFields(state),
+          mode: "speedrun",
+          deckId: "kanji-n5",
+          roundConfig: {
+            ...quizConfig(poolIds, action.kind),
+            targetCount: customSetTargetCount(poolIds.length),
+            customSet: true,
+          },
+        },
+        action.now,
+      );
+    }
+
+    case "updateLearnPref":
+      return { ...state, learnPrefs: { ...state.learnPrefs, ...action.patch } };
 
     case "markMastery":
       // persisted by GameApp into save.kanjiMastery; no reducer state change

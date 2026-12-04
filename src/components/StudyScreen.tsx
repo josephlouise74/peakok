@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import { Volume2, X } from "lucide-react";
 import { getDeck, getDeckEntries } from "../data/decks";
-import { KANJI_CATEGORIES } from "../data/kanjiN5";
+import { KANJI_CATEGORIES, KANJI_CATEGORY_LABELS } from "../data/kanjiN5";
+import { KanjiDetail } from "./KanjiDetail";
 import { speakJapanese } from "../game/speech";
 import type { AppAction, AppState, DeckEntry, KanaEntry, KanjiN5Entry } from "../types";
 
@@ -13,17 +14,6 @@ interface StudyScreenProps {
 }
 
 const ROW_ORDER = ["a", "ka", "sa", "ta", "na", "ha", "ma", "ya", "ra", "wa", "n"] as const;
-
-const CATEGORY_LABELS: Record<string, string> = {
-  numbers: "Numbers",
-  time: "Time",
-  people: "People",
-  body: "Body",
-  nature: "Nature",
-  places: "Places & directions",
-  "verbs-adjectives": "Verbs & adjectives",
-  core: "Core",
-};
 
 function isKana(entry: DeckEntry): entry is KanaEntry {
   return "kana" in entry;
@@ -47,30 +37,6 @@ function KanaDetail({ entry }: { entry: KanaEntry }) {
         {entry.type === "basic" ? "Basic" : entry.type === "dakuten" ? "Dakuten" : entry.type === "handakuten" ? "Handakuten" : "Study only"}
         {entry.row ? ` · ${entry.row}-row` : ""}
       </p>
-    </div>
-  );
-}
-
-function KanjiDetail({ entry }: { entry: KanjiN5Entry }) {
-  return (
-    <div className="study-detail__body">
-      <p className="study-detail__glyph font-kana">{entry.character}</p>
-      <p className="study-detail__meaning">{entry.meaning}</p>
-      <dl className="study-readings">
-        <div>
-          <dt>On&apos;yomi</dt>
-          <dd>{entry.onyomi.length ? entry.onyomi.map((x) => `${x.kana} (${x.romaji})`).join("、 ") : "—"}</dd>
-        </div>
-        <div>
-          <dt>Kun&apos;yomi</dt>
-          <dd>{entry.kunyomi.length ? entry.kunyomi.map((x) => `${x.kana} (${x.romaji})`).join("、 ") : "—"}</dd>
-        </div>
-      </dl>
-      <div className="study-example">
-        <span className="font-kana">{entry.example.word}</span>
-        <span>{entry.example.reading}</span>
-        <span className="study-example__meaning">{entry.example.meaning}</span>
-      </div>
     </div>
   );
 }
@@ -143,7 +109,7 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
                   className={`chip${activeFilter === filter ? " is-active" : ""}`}
                   onClick={() => pickFilter(filter)}
                 >
-                  {state.deckId === "kanji-n5" ? CATEGORY_LABELS[filter] ?? filter : filter}
+                  {KANJI_CATEGORY_LABELS[filter as keyof typeof KANJI_CATEGORY_LABELS] ?? filter}
                 </button>
               ))}
             </div>

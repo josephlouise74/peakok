@@ -4,11 +4,30 @@ export type RoundMode = "speedrun" | "survival";
 export type KanjiChallenge = "meaning" | "reading";
 export type QuestionKind = "meaning" | "reading";
 export type PackQuizKind = QuestionKind | "mixed";
-export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary" | "packs" | "learn" | "survivalSetup";
+export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary" | "packs" | "learn" | "survivalSetup" | "customSet";
 export type ThemePref = "light" | "dark" | "system";
 export type PackSize = 10 | 20 | 25;
-export type SurvivalPoolChoice = "currentPack" | "allUnlocked" | "custom" | "weak";
+export type SurvivalPoolChoice = "currentPack" | "allUnlocked" | "custom" | "weak" | "mySet";
 export type SurvivalTimerChoice = "off" | "10s" | "5s";
+
+/** A named, hand-picked set of kanji characters for custom study/quizzes. */
+export interface CustomStudySet {
+  id: string;
+  name: string;
+  /** kanji characters (KANJI_N5), deduped, in dataset order */
+  characters: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Learn-screen session configuration, persisted in the save. */
+export type LearnSessionSize = 15 | 30 | 50 | "all";
+export type LearnCardOrder = "shuffled" | "inOrder";
+
+export interface LearnPrefs {
+  sessionSize: LearnSessionSize;
+  order: LearnCardOrder;
+}
 
 export interface SurvivalPrefs {
   pool: SurvivalPoolChoice;
@@ -31,6 +50,11 @@ export interface RoundConfig {
   timerMs: number;
   /** ramp mode: start pool size, then +step every `every` correct */
   ramp: { start: number; step: number; every: number } | null;
+  /** when set with a restricted kanji pool, cycle the pool until this many
+   *  questions are built (small custom sets still get full rounds) */
+  targetCount?: number;
+  /** round was built from a custom study set (summary extras) */
+  customSet?: boolean;
 }
 
 /** Leitner-style mastery for one kanji, tracked per question kind. */
@@ -198,6 +222,10 @@ export interface AppState {
   selectedPack: number | null;
   /** kanji characters for the learn screen */
   learnIds: readonly string[] | null;
+  /** where the current learn session was launched from */
+  learnSource: "pack" | "custom" | null;
+  /** explicit learn sets (e.g. missed review) bypass the session-size cap */
+  learnForceAll: boolean;
   /** configured round options for pack quizzes / flexible survival */
   roundConfig: RoundConfig | null;
   /** ramp mode: how many leading questions are currently unlocked */
@@ -212,6 +240,10 @@ export interface AppState {
   kanjiMastery: Record<string, KanjiItemMastery>;
   survivalPrefs: SurvivalPrefs;
   seenCorrect: Record<DeckId, string[]>;
+  /** saved custom study sets + the live picker selection */
+  customSets: CustomStudySet[];
+  customSelection: readonly string[];
+  learnPrefs: LearnPrefs;
 }
 
 export interface SaveData {
@@ -228,6 +260,10 @@ export interface SaveData {
   kanjiMastery: Record<string, KanjiItemMastery>;
   survivalPrefs: SurvivalPrefs;
   packSize: PackSize;
+  /** saved custom study sets + last used picker selection */
+  customSets: CustomStudySet[];
+  customSelection: string[];
+  learnPrefs: LearnPrefs;
 }
 
 export type AppAction =
@@ -257,6 +293,17 @@ export type AppAction =
   | { type: "updateSurvivalPref"; patch: Partial<SurvivalPrefs> }
   | { type: "startSurvival"; now: number }
   | { type: "startWeakRound"; now: number }
+  | { type: "openCustomSet" }
+  | { type: "toggleCustomChar"; character: string }
+  | { type: "setCustomSelection"; characters: readonly string[] }
+  | { type: "saveCustomSet"; name: string; now: number }
+  | { type: "renameCustomSet"; id: string; name: string; now: number }
+  | { type: "duplicateCustomSet"; id: string; now: number }
+  | { type: "deleteCustomSet"; id: string }
+  | { type: "loadCustomSet"; id: string }
+  | { type: "startCustomLearn"; now: number; ids?: readonly string[] }
+  | { type: "startCustomSetQuiz"; kind: PackQuizKind; now: number }
+  | { type: "updateLearnPref"; patch: Partial<LearnPrefs> }
   | { type: "markMastery"; itemId: string; kind: QuestionKind; correct: boolean }
   | { type: "timeout"; now: number }
   | { type: "syncSave"; save: SaveData }

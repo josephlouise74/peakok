@@ -9,9 +9,19 @@ import { SummaryScreen } from "../../src/components/SummaryScreen";
 import { TypeRomajiScreen } from "../../src/components/TypeRomajiScreen";
 import { PackScreen } from "../../src/components/PackScreen";
 import { LearnScreen } from "../../src/components/LearnScreen";
+import { CustomSetScreen } from "../../src/components/CustomSetScreen";
 import { SurvivalSetupScreen } from "../../src/components/SurvivalSetupScreen";
 import { TopBar } from "../../src/components/TopBar";
 import { getDeckEntries } from "../../src/data/decks";
+import {
+  duplicateCustomSet,
+  loadSetCharacters,
+  removeCustomSet,
+  renameCustomSet,
+  sanitizeKanjiIds,
+  toggleKanjiId,
+  upsertCustomSet,
+} from "../../src/data/customSets";
 import { answerFeedback, applyFeedback } from "../../src/game/feedback";
 import { appReducer, initialAppState } from "../../src/game/reducer";
 import { recordKanjiAnswer } from "../../src/game/mastery";
@@ -49,6 +59,40 @@ export function GameApp() {
         ...prev,
         survivalPrefs: { ...prev.survivalPrefs, ...action.patch },
       }));
+    } else if (action.type === "updateLearnPref") {
+      setSave((prev) => ({
+        ...prev,
+        learnPrefs: { ...prev.learnPrefs, ...action.patch },
+      }));
+    } else if (action.type === "toggleCustomChar") {
+      setSave((prev) => ({
+        ...prev,
+        customSelection: toggleKanjiId(prev.customSelection, action.character),
+      }));
+    } else if (action.type === "setCustomSelection") {
+      setSave((prev) => ({ ...prev, customSelection: sanitizeKanjiIds(action.characters) }));
+    } else if (action.type === "saveCustomSet") {
+      setSave((prev) => ({
+        ...prev,
+        customSets: upsertCustomSet(prev.customSets, action.name, prev.customSelection, action.now),
+      }));
+    } else if (action.type === "renameCustomSet") {
+      setSave((prev) => ({
+        ...prev,
+        customSets: renameCustomSet(prev.customSets, action.id, action.name, action.now),
+      }));
+    } else if (action.type === "duplicateCustomSet") {
+      setSave((prev) => ({
+        ...prev,
+        customSets: duplicateCustomSet(prev.customSets, action.id, action.now),
+      }));
+    } else if (action.type === "deleteCustomSet") {
+      setSave((prev) => ({ ...prev, customSets: removeCustomSet(prev.customSets, action.id) }));
+    } else if (action.type === "loadCustomSet") {
+      setSave((prev) => {
+        const characters = loadSetCharacters(prev.customSets, action.id);
+        return characters ? { ...prev, customSelection: characters } : prev;
+      });
     } else if (action.type === "markMastery") {
       setSave((prev) => ({
         ...prev,
@@ -85,8 +129,10 @@ export function GameApp() {
   }, [save, hydrated]);
 
   // keep reducer-side mirrors (kanjiMastery, packSize, survivalPrefs,
-  // seenCorrect) in sync so pool resolution always uses fresh data
+  // seenCorrect, custom sets, learnPrefs) in sync so pool resolution always
+  // uses fresh data — deliberate two-store mirror, dispatch is required here
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (hydrated) dispatch({ type: "syncSave", save });
   }, [save, hydrated, dispatch]);
 
@@ -235,7 +281,7 @@ export function GameApp() {
         } else if (event.key === "Escape") {
           dispatch({ type: "navigate", screen: "deck" });
         }
-      } else if (state.screen === "study") {
+      } else if (state.screen === "study" || state.screen === "customSet") {
         if (event.key === "Escape") dispatch({ type: "navigate", screen: "deck" });
       } else if (state.screen === "deck") {
         if (event.key === "Escape") dispatch({ type: "exitToLobby" });
@@ -265,7 +311,17 @@ export function GameApp() {
         )}
         {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} save={save} />}
         {state.screen === "packs" && <PackScreen state={state} dispatch={dispatch} save={save} />}
-        {state.screen === "learn" && <LearnScreen state={state} dispatch={dispatch} save={save} />}
+        {state.screen === "learn" && (
+          <LearnScreen
+            key={`${state.learnIds?.join("|") ?? ""}:${state.learnPrefs.sessionSize}:${state.learnPrefs.order}:${state.learnForceAll}`}
+            state={state}
+            dispatch={dispatch}
+            save={save}
+          />
+        )}
+        {state.screen === "customSet" && (
+          <CustomSetScreen state={state} dispatch={dispatch} save={save} />
+        )}
         {state.screen === "survivalSetup" && (
           <SurvivalSetupScreen state={state} dispatch={dispatch} save={save} />
         )}

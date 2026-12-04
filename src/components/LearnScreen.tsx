@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, RotateCcw, Volume2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play, RotateCcw, Volume2 } from "lucide-react";
 import { KANJI_N5 } from "../data/kanjiN5";
 import { getKanjiMastery, kanjiCombinedLevel } from "../game/mastery";
+import { buildLearnQueue } from "../game/learnQueue";
 import { speakJapanese } from "../game/speech";
 import type { AppAction, AppState, KanjiN5Entry, SaveData } from "../types";
 
@@ -14,39 +15,76 @@ interface LearnScreenProps {
 }
 
 export function LearnScreen({ state, dispatch, save }: LearnScreenProps) {
+  // GameApp keys this screen by learnIds + session prefs, so the queue is
+  // built once per session in the initializer — no effect needed
+  const [queue, setQueue] = useState<readonly string[]>(() => {
+    if (!state.learnIds || state.learnIds.length === 0) return [];
+    const prefs = state.learnForceAll
+      ? { ...state.learnPrefs, sessionSize: "all" as const }
+      : state.learnPrefs;
+    return buildLearnQueue(state.learnIds, prefs);
+  });
   const [index, setIndex] = useState(0);
 
-  const entries = useMemo(() => {
-    const wanted = new Set(state.learnIds ?? []);
-    const byChar = new Map(KANJI_N5.map((entry) => [entry.character, entry]));
-    return (state.learnIds ?? [])
-      .map((id) => byChar.get(id))
-      .filter((entry): entry is KanjiN5Entry => Boolean(entry) && wanted.has((entry as KanjiN5Entry).character));
-  }, [state.learnIds]);
+  const byChar = useMemo(
+    () => new Map(KANJI_N5.map((entry) => [entry.character, entry])),
+    [],
+  );
 
-  const entry = entries[index] ?? null;
-  const total = entries.length;
+  const total = queue.length;
+  const finished = total > 0 && index >= total;
+  const currentChar = finished ? null : (queue[index] ?? null);
+  const entry: KanjiN5Entry | null = currentChar ? (byChar.get(currentChar) ?? null) : null;
+  const backScreen = state.learnSource === "custom" ? "customSet" : "packs";
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
       else if (event.key === "ArrowRight") setIndex((i) => Math.min(total - 1, i + 1));
-      else if (event.key === "Escape") dispatch({ type: "navigate", screen: "packs" });
+      else if (event.key === "Escape") dispatch({ type: "navigate", screen: backScreen });
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [total, dispatch]);
+  }, [total, dispatch, backScreen]);
 
-  if (!entry || total === 0) {
+  if (finished) {
+    return (
+      <main className="screen learn-screen">
+        <section className="learn-card tactile" aria-live="polite">
+          <p className="learn-card__meaning">Session complete — {total} card{total === 1 ? "" : "s"} reviewed.</p>
+        </section>
+        <div className="learn-actions">
+          {state.learnSource === "custom" && (
+            <button
+              type="button"
+              className="btn-primary tactile"
+              onClick={() => dispatch({ type: "startCustomSetQuiz", kind: "mixed", now: Date.now() })}
+            >
+              <Play size={16} aria-hidden="true" /> Finish → Play quiz
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "navigate", screen: backScreen })}
+          >
+            {state.learnSource === "custom" ? "Back to custom set" : "Done — back to packs"}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (!entry) {
     return (
       <main className="screen">
-        <p className="lede">Nothing to learn yet — unlock a pack first.</p>
+        <p className="lede">Nothing to learn yet — pick some kanji first.</p>
         <button
           type="button"
           className="btn-secondary tactile"
-          onClick={() => dispatch({ type: "navigate", screen: "packs" })}
+          onClick={() => dispatch({ type: "navigate", screen: backScreen })}
         >
-          Back to packs
+          {state.learnSource === "custom" ? "Back to custom set" : "Back to packs"}
         </button>
       </main>
     );
@@ -54,11 +92,14 @@ export function LearnScreen({ state, dispatch, save }: LearnScreenProps) {
 
   const mastery = getKanjiMastery(save.kanjiMastery, entry.character);
   const level = kanjiCombinedLevel(mastery);
+  const character = entry.character;
 
   function mark(correct: boolean) {
-    dispatch({ type: "markMastery", itemId: entry.character, kind: "meaning", correct });
-    dispatch({ type: "markMastery", itemId: entry.character, kind: "reading", correct });
-    if (index < total - 1) setIndex(index + 1);
+    dispatch({ type: "markMastery", itemId: character, kind: "meaning", correct });
+    dispatch({ type: "markMastery", itemId: character, kind: "reading", correct });
+    // Again re-queues the card at the end of the session queue
+    if (!correct) setQueue((q) => [...q, character]);
+    setIndex((i) => i + 1);
   }
 
   return (
@@ -117,23 +158,14 @@ export function LearnScreen({ state, dispatch, save }: LearnScreenProps) {
           type="button"
           className="btn-secondary tactile learn-actions__nav"
           onClick={() => setIndex((i) => Math.min(total - 1, i + 1))}
-          disabled={index === total - 1}
+          disabled={index >= total - 1}
           aria-label="Next card"
         >
           <ChevronRight size={20} aria-hidden="true" />
         </button>
       </div>
 
-      {index === total - 1 && (
-        <button
-          type="button"
-          className="btn-primary tactile"
-          onClick={() => dispatch({ type: "navigate", screen: "packs" })}
-        >
-          Done — back to packs
-        </button>
-      )}
-      <p className="summary__keys">← → to browse · Esc for packs</p>
+      <p className="summary__keys">← → to browse · Esc to go back</p>
     </main>
   );
 }
