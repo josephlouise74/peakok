@@ -1,0 +1,29 @@
+# Agent/skill reference docs — not project source
+.agents/
+.claude/
+
+# Generated indexes and graphs
+.codegraph/
+graphify-out/
+
+# Build output
+.next/
+out/
+
+# Dependencies
+node_modules/
+
+# Images and binary assets
+public/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ico
+*.svg
+
+# Logs and local config
+console-*.log
+config.local.json
+.env*
