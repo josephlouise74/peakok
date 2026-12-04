@@ -53,6 +53,11 @@ export function GameScreen({ state, dispatch }: GameScreenProps) {
         <div className="prompt-card__main">
           <p className="prompt-card__glyph font-kana">{question.prompt}</p>
           {question.promptHint && <p className="prompt-card__hint">{question.promptHint}</p>}
+          {state.committed && question.revealKana && (
+            <p className="prompt-card__hint prompt-card__reveal">
+              {question.revealKana} · {question.answerLabel}
+            </p>
+          )}
         </div>
         {question.speak && (
           <button

@@ -172,6 +172,7 @@ function kanjiMeaningQuestion(
     answerLabel: correct,
     itemLabel: entry.character,
     kind: "meaning",
+    revealKana: entry.example.reading,
   };
 }
 
@@ -187,7 +188,8 @@ function kanjiReadingTarget(entry: KanjiN5Entry): ReadingTarget {
   const exampleKana = entry.example.reading;
   const byExample = [...entry.kunyomi, ...entry.onyomi].find((x) => x.kana === exampleKana);
   if (byExample) {
-    return { reading: byExample, label: `Reading of ${entry.example.word} (${exampleKana})` };
+    // word only — never interpolate the kana reading here; it is the answer
+    return { reading: byExample, label: `Reading of ${entry.example.word}` };
   }
   if (entry.kunyomi.length > 0) {
     return { reading: entry.kunyomi[0], label: `Kunyomi of ${entry.character}` };
@@ -244,6 +246,7 @@ function kanjiReadingQuestion(
     itemLabel: entry.character,
     kind: "reading",
     accepted: [...correctVariants],
+    revealKana: target.kana,
   };
 }
 

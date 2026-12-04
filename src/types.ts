@@ -172,6 +172,8 @@ export interface QuizQuestion {
   kind?: QuestionKind;
   /** kanji reading questions: all acceptable romaji variants */
   accepted?: readonly string[];
+  /** kana reading revealed only after the answer is committed */
+  revealKana?: string;
 }
 
 export interface AnswerRecord {

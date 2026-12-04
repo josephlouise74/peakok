@@ -885,6 +885,11 @@ h2 {
   text-align: center;
 }
 
+.prompt-card__reveal {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .prompt-card__main {
   flex: 1;
   min-width: 0;
