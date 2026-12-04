@@ -1,24 +1,24 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, GraduationCap, PartyPopper, Pause, Play } from "lucide-react";
 import { Confetti } from "./Confetti";
-import { HIRAGANA_ENTRIES } from "../data/hiragana";
+import { buildTyperPool } from "../data/typer";
+import { getDeck } from "../data/decks";
 import {
   columnsForOrder,
   formatClock,
-  isAcceptedKanaAnswer,
+  isAcceptedRomajiAnswer,
   nextUnansweredIndex,
   scoreForAnswers,
   shuffle,
   timeUsedSeconds,
+  typeRomajiSeconds,
   TYPE_ROMAJI_COLUMNS,
   TYPE_ROMAJI_COMPACT_COLUMNS,
-  TYPE_ROMAJI_SECONDS,
 } from "../game/logic";
-import type { AppAction, KanaEntry } from "../types";
+import type { AppAction, DeckId, TypeRomajiEntry } from "../types";
 
-const BASIC_HIRAGANA = HIRAGANA_ENTRIES.filter((entry) => entry.type === "basic");
 const COMPACT_QUERY = "(max-width: 639.98px)";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -27,10 +27,12 @@ type TyperEndReason = "completed" | "timedOut" | "gaveUp";
 
 interface TyperState {
   status: TyperStatus;
-  order: readonly KanaEntry[];
+  pool: readonly TypeRomajiEntry[];
+  order: readonly TypeRomajiEntry[];
   answers: Record<string, string>;
   currentIndex: number;
   secondsLeft: number;
+  totalSeconds: number;
   endReason: TyperEndReason | null;
 }
 
@@ -45,13 +47,20 @@ type TyperAction =
   | { type: "giveUp" }
   | { type: "tick" };
 
-function freshState(status: TyperStatus, random: () => number = Math.random): TyperState {
+function freshState(
+  status: TyperStatus,
+  pool: readonly TypeRomajiEntry[],
+  totalSeconds: number,
+  random: () => number = Math.random,
+): TyperState {
   return {
     status,
-    order: shuffle(BASIC_HIRAGANA, random),
+    pool,
+    order: shuffle(pool, random),
     answers: {},
     currentIndex: 0,
-    secondsLeft: TYPE_ROMAJI_SECONDS,
+    secondsLeft: totalSeconds,
+    totalSeconds,
     endReason: null,
   };
 }
@@ -59,12 +68,12 @@ function freshState(status: TyperStatus, random: () => number = Math.random): Ty
 function typerReducer(state: TyperState, action: TyperAction): TyperState {
   switch (action.type) {
     case "start":
-      return freshState("playing", action.random);
+      return freshState("playing", state.pool, state.totalSeconds, action.random);
     case "answer": {
       if (state.status !== "playing") return state;
       const entry = state.order[state.currentIndex];
-      if (!entry || state.answers[entry.id] || !isAcceptedKanaAnswer(entry, action.value)) return state;
-      const answers = { ...state.answers, [entry.id]: entry.romaji };
+      if (!entry || state.answers[entry.id] || !isAcceptedRomajiAnswer(entry, action.value)) return state;
+      const answers = { ...state.answers, [entry.id]: entry.canonical };
       const nextIndex = nextUnansweredIndex(state.order, answers, state.currentIndex, 1);
       if (nextIndex === null) return { ...state, answers, status: "ended", endReason: "completed" };
       return { ...state, answers, currentIndex: nextIndex };
@@ -129,11 +138,25 @@ function noServerSnapshot() {
 }
 
 interface TypeRomajiScreenProps {
+  deckId: DeckId | null;
+  includeDakuten: boolean;
   dispatch: (action: AppAction) => void;
 }
 
-export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
-  const [state, typerDispatch] = useReducer(typerReducer, null, () => freshState("idle"));
+export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomajiScreenProps) {
+  const pool = useMemo(
+    () => (deckId ? buildTyperPool(deckId, includeDakuten) : []),
+    [deckId, includeDakuten],
+  );
+  const totalSeconds = deckId ? typeRomajiSeconds(deckId) : 0;
+  const glyphLabel = deckId === "kanji-n5" ? "Kanji" : deckId ? getDeck(deckId).name : "Kana";
+  const isKanjiDeck = deckId === "kanji-n5";
+
+  const [state, typerDispatch] = useReducer(
+    typerReducer,
+    null,
+    () => freshState("idle", pool, totalSeconds),
+  );
   const [input, setInput] = useState("");
   const [learnOpen, setLearnOpen] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
@@ -153,6 +176,7 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
   const showGameControls = isPlaying || isPaused;
   const highlightId = showGameControls ? (currentEntry?.id ?? null) : null;
   const columnCount = isCompact ? TYPE_ROMAJI_COMPACT_COLUMNS : TYPE_ROMAJI_COLUMNS;
+  const poolEmpty = state.pool.length === 0;
 
   // keep the romaji input focused while a round is live (auto-advance, resume)
   useEffect(() => {
@@ -209,15 +233,16 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
       if (event.key !== "r" && event.key !== "R") return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (state.status === "idle") return;
+      if (state.status === "idle" || poolEmpty) return;
       setInput("");
       typerDispatch({ type: "start" });
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, learnOpen, state.status]);
+  }, [dispatch, learnOpen, state.status, poolEmpty]);
 
   function startGame() {
+    if (poolEmpty) return;
     setInput("");
     typerDispatch({ type: "start" });
   }
@@ -227,7 +252,7 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
       isPlaying &&
       currentEntry &&
       !state.answers[currentEntry.id] &&
-      isAcceptedKanaAnswer(currentEntry, value)
+      isAcceptedRomajiAnswer(currentEntry, value)
     ) {
       window.navigator.vibrate?.(12);
       setInput("");
@@ -250,7 +275,10 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
     <main className="screen typer-screen" style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}>
       {showGameControls ? (
         <div className="typer-bar">
-          <span className="typer-prompt font-kana">{currentEntry ? `${currentEntry.kana}:` : ""}</span>
+          <div className="typer-prompt">
+            <span className="font-kana">{currentEntry ? `${currentEntry.glyph}:` : ""}</span>
+            {currentEntry?.hint ? <span className="typer-prompt__hint">{currentEntry.hint}</span> : null}
+          </div>
           <div className="typer-bar__nav">
             <button
               type="button"
@@ -276,7 +304,7 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
               enterKeyHint="next"
               inputMode="text"
               placeholder="type romaji"
-              aria-label={`Romaji for ${currentEntry?.kana ?? "current character"}`}
+              aria-label={`Romaji for ${currentEntry?.glyph ?? "current character"}`}
             />
             <button
               type="button"
@@ -323,7 +351,12 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
       ) : (
         <div className="typer-idle">
           <div className="typer-idle__actions">
-            <button type="button" className="btn-primary tactile typer-play" onClick={startGame}>
+            <button
+              type="button"
+              className="btn-primary tactile typer-play"
+              disabled={poolEmpty}
+              onClick={startGame}
+            >
               PLAY QUIZ
             </button>
             <button
@@ -336,6 +369,7 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
               {learnOpen ? "Hide chart" : "Learn"}
             </button>
           </div>
+          {poolEmpty && <p className="typer-empty">No entries available for this deck.</p>}
           <div className="typer-idle__stats">
             <div className="typer-stat typer-stat--big">
               <span>Score</span>
@@ -356,21 +390,27 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
           <span>
             {score}/{total}
           </span>
-          <span>Time used {formatClock(timeUsedSeconds(state.secondsLeft))}</span>
+          <span>Time used {formatClock(timeUsedSeconds(state.secondsLeft, state.totalSeconds))}</span>
         </div>
       )}
 
       {state.status === "ended" && state.endReason === "completed" && <Confetti />}
 
       {learnOpen && (
-        <section className="typer-learn" aria-label="Hiragana study chart">
+        <section
+          className={`typer-learn${isKanjiDeck ? " typer-learn--scroll" : ""}`}
+          aria-label={`${glyphLabel} study chart`}
+        >
           <div className="typer-learn__grid">
-            {BASIC_HIRAGANA.map((entry) => (
+            {state.pool.map((entry) => (
               <div key={entry.id} className="typer-learn__cell">
                 <span className="typer-learn__kana font-kana" lang="ja">
-                  {entry.kana}
+                  {entry.glyph}
                 </span>
-                <span className="typer-learn__romaji">{entry.accepted.join(" / ")}</span>
+                <span className="typer-learn__romaji">
+                  {entry.hint ? entry.canonical : entry.accepted.join(" / ")}
+                </span>
+                {entry.hint ? <span className="typer-learn__hint">{entry.hint}</span> : null}
               </div>
             ))}
           </div>
@@ -378,11 +418,11 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
       )}
 
       <div className="typer-table-wrap" ref={gridRef}>
-        <div className="typer-table" role="group" aria-label="Hiragana answer grid">
+        <div className="typer-table" role="group" aria-label={`${glyphLabel} answer grid`}>
           {columns.map((column, columnIndex) => (
             <section className="typer-column" key={columnIndex} aria-label={`Column ${columnIndex + 1}`}>
               <div className="typer-column__header">
-                <span>Hiragana</span>
+                <span>{glyphLabel}</span>
                 <span>Romaji</span>
               </div>
               {column.map(({ entry, index }) => {
@@ -392,7 +432,7 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
                 const answerText = answered
                   ? (state.answers[entry.id] ?? "")
                   : revealed
-                    ? entry.romaji
+                    ? entry.canonical
                     : "";
                 const className = [
                   "typer-row",
@@ -410,7 +450,7 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
                     data-row-index={index}
                     className={className}
                     aria-disabled={!selectable}
-                    aria-label={`${entry.kana}: ${answerText || "unanswered"}`}
+                    aria-label={`${entry.glyph}: ${answerText || "unanswered"}`}
                     tabIndex={selectable ? 0 : -1}
                     onMouseDown={(event) => {
                       if (selectable) event.preventDefault();
@@ -420,7 +460,8 @@ export function TypeRomajiScreen({ dispatch }: TypeRomajiScreenProps) {
                     }}
                   >
                     <span className="typer-kana font-kana" lang="ja">
-                      {entry.kana}
+                      {entry.glyph}
+                      {entry.hint ? <span className="typer-hint">{entry.hint}</span> : null}
                     </span>
                     <span className="typer-answer">{answerText}</span>
                   </button>

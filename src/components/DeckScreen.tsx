@@ -2,6 +2,7 @@
 
 import { BookOpen, Flame, Heart, Keyboard, type LucideIcon } from "lucide-react";
 import { DECKS, getBasicCount, getDeck, SPEEDRUN_QUESTION_COUNT } from "../data/decks";
+import { buildTyperPool } from "../data/typer";
 import type { AppAction, AppState, GameMode, KanjiChallenge, SaveData } from "../types";
 
 interface DeckScreenProps {
@@ -14,7 +15,7 @@ const MODES: { mode: GameMode; name: string; description: string; icon: LucideIc
   { mode: "study", name: "Study", description: "Browse every entry with readings and examples", icon: BookOpen },
   { mode: "speedrun", name: "Speedrun", description: "Beat the clock — fixed set of questions", icon: Flame },
   { mode: "survival", name: "Survival", description: "3 hearts — combos multiply your score", icon: Heart },
-  { mode: "typeRomaji", name: "Type the Romaji", description: "Type romaji for all 46 basic hiragana", icon: Keyboard },
+  { mode: "typeRomaji", name: "Type the Romaji", description: "Type romaji for every entry", icon: Keyboard },
 ];
 
 function bestFor(save: SaveData, deckId: string, mode: GameMode, challenge: KanjiChallenge | null): number {
@@ -98,6 +99,10 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
       <section className="mode-grid" aria-label="Choose a mode">
         {MODES.filter(({ mode }) => deck.modes.includes(mode)).map(({ mode, name, description, icon: Icon }) => {
           const best = bestFor(save, deck.id, mode, deck.hasChallengeChoice ? state.challenge : null);
+          const modeDescription =
+            mode === "typeRomaji"
+              ? `Type romaji for ${buildTyperPool(deck.id, state.includeDakuten).length} entries`
+              : description;
           return (
             <button
               key={mode}
@@ -107,7 +112,7 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
             >
               <span className="mode-card__icon"><Icon size={22} aria-hidden="true" /></span>
               <span className="mode-card__name">{name}</span>
-              <span className="mode-card__desc">{description}</span>
+              <span className="mode-card__desc">{modeDescription}</span>
               {best > 0 && <span className="mode-card__best">Best {best.toLocaleString()}</span>}
             </button>
           );

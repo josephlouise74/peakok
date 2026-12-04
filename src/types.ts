@@ -55,6 +55,21 @@ export interface KanjiN5Entry {
 
 export type DeckEntry = KanaEntry | KanjiN5Entry;
 
+/** Unified row for the "Type the Romaji" table game, built per deck by
+ *  src/data/typer.ts. `accepted` holds normalized romaji variants;
+ *  `canonical` is the display/reveal romaji. */
+export interface TypeRomajiEntry {
+  id: string;
+  /** kana glyph or kanji character shown in the cell/prompt */
+  glyph: string;
+  /** kanji only: English meaning shown as a small hint */
+  hint?: string;
+  accepted: readonly string[];
+  canonical: string;
+  /** text for speechSynthesis, if any (currently unused by the typer UI) */
+  speak?: string;
+}
+
 export interface Deck {
   id: DeckId;
   name: string;

@@ -186,7 +186,14 @@ export function GameApp() {
         {(state.screen === "quiz" || state.screen === "survival") && (
           <GameScreen state={state} dispatch={dispatch} />
         )}
-        {state.screen === "typer" && <TypeRomajiScreen dispatch={dispatch} />}
+        {state.screen === "typer" && (
+          <TypeRomajiScreen
+            key={`${state.deckId}:${state.includeDakuten}`}
+            deckId={state.deckId}
+            includeDakuten={state.includeDakuten}
+            dispatch={dispatch}
+          />
+        )}
         {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} />}
       </div>
     </>

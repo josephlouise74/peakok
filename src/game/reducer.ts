@@ -168,7 +168,6 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "chooseMode": {
       if (!state.deckId) return state;
       if (action.mode === "typeRomaji") {
-        if (state.deckId !== "hiragana") return state;
         return {
           ...clearRoundFields(state),
           screen: "typer",

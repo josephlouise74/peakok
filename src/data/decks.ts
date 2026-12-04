@@ -41,7 +41,7 @@ export const DECKS: readonly Deck[] = [
     count: 72,
     quizCount: 71,
     colorToken: "--deck-katakana",
-    modes: ["study", "speedrun", "survival"],
+    modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
     hasChallengeChoice: false,
   },
@@ -52,7 +52,7 @@ export const DECKS: readonly Deck[] = [
     count: KANJI_N5.length,
     quizCount: KANJI_N5.length,
     colorToken: "--deck-kanji",
-    modes: ["study", "speedrun", "survival"],
+    modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: false,
     hasChallengeChoice: true,
   },
@@ -112,13 +112,13 @@ function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[]): QuizQuestio
   };
 }
 
-function kanjiAllReadings(entry: KanjiN5Entry): string[] {
+export function kanjiAllReadings(entry: KanjiN5Entry): string[] {
   return [...entry.onyomi, ...entry.kunyomi].map((reading) => reading.romaji);
 }
 
 /** Primary reading used as the correct answer for the Reading challenge:
  *  prefer the first kunyomi (most N5 words use kun readings), else onyomi. */
-function kanjiPrimaryReading(entry: KanjiN5Entry): string {
+export function kanjiPrimaryReading(entry: KanjiN5Entry): string {
   return (entry.kunyomi[0] ?? entry.onyomi[0])?.romaji ?? "";
 }
 

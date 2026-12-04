@@ -1,6 +1,15 @@
-import type { KanaEntry } from "../types";
+import type { DeckId } from "../types";
 
-export const TYPE_ROMAJI_SECONDS = 180;
+/** Per-deck countdown for "Type the Romaji" (seconds). */
+export const TYPE_ROMAJI_SECONDS_BY_DECK: Record<DeckId, number> = {
+  hiragana: 180,
+  katakana: 180,
+  "kanji-n5": 360,
+};
+
+export function typeRomajiSeconds(deckId: DeckId): number {
+  return TYPE_ROMAJI_SECONDS_BY_DECK[deckId];
+}
 export const TYPE_ROMAJI_COLUMNS = 4;
 export const TYPE_ROMAJI_COMPACT_COLUMNS = 2;
 
@@ -32,13 +41,13 @@ export function normalizeRomaji(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function isAcceptedKanaAnswer(entry: KanaEntry, value: string): boolean {
+export function isAcceptedRomajiAnswer(entry: { accepted: readonly string[] }, value: string): boolean {
   const normalized = normalizeRomaji(value);
   return normalized.length > 0 && entry.accepted.includes(normalized);
 }
 
-export function nextUnansweredIndex(
-  order: readonly KanaEntry[],
+export function nextUnansweredIndex<T extends { id: string }>(
+  order: readonly T[],
   answers: Record<string, string>,
   fromIndex: number,
   direction: 1 | -1 = 1,
@@ -69,6 +78,6 @@ export function scoreForAnswers(answers: Record<string, string>): number {
   return Object.keys(answers).length;
 }
 
-export function timeUsedSeconds(secondsLeft: number): number {
-  return Math.max(0, TYPE_ROMAJI_SECONDS - secondsLeft);
+export function timeUsedSeconds(secondsLeft: number, totalSeconds: number): number {
+  return Math.max(0, totalSeconds - secondsLeft);
 }
