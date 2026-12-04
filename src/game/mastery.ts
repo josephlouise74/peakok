@@ -57,6 +57,13 @@ export function isKanjiMastered(record: KanjiItemMastery | undefined): boolean {
   return kanjiCombinedLevel(record) >= MASTERED_LEVEL;
 }
 
+/** 0–1 progress toward mastery across both kinds — partial credit so a
+ *  kanji strong in only one kind still shows advancement on progress bars. */
+export function kanjiMasteryProgress(record: KanjiItemMastery | undefined): number {
+  if (!record) return 0;
+  return Math.min(1, (record.meaning.level + record.reading.level) / (2 * MASTERED_LEVEL));
+}
+
 /** Flat character → combined level map used for weighted question ordering
  *  and pack progress snapshots. Covers every kanji in the dataset. */
 export function masteryLevelMap(

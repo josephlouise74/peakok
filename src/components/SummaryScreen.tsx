@@ -5,7 +5,7 @@ import { Confetti } from "./Confetti";
 import { speakJapanese } from "../game/speech";
 import { formatMs } from "../game/logic";
 import { getDeck } from "../data/decks";
-import { isKanjiMastered } from "../game/mastery";
+import { isKanjiMastered, kanjiMasteryProgress } from "../game/mastery";
 import { KANJI_N5 } from "../data/kanjiN5";
 import { HIRAGANA_ENTRIES } from "../data/hiragana";
 import { KATAKANA_ENTRIES } from "../data/katakana";
@@ -48,7 +48,14 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
     ? poolIds.filter((id) => isKanjiMastered(save.kanjiMastery[id])).length
     : 0;
   const newlyMastered = poolIds ? Math.max(0, masteredNow - state.packStartMastered) : 0;
-  const poolProgress = poolIds && poolIds.length > 0 ? Math.round((masteredNow / poolIds.length) * 100) : 0;
+  const poolProgress =
+    poolIds && poolIds.length > 0
+      ? Math.round(
+          (poolIds.reduce((sum, id) => sum + kanjiMasteryProgress(save.kanjiMastery[id]), 0) /
+            poolIds.length) *
+            100,
+        )
+      : 0;
 
   return (
     <main className="screen summary-screen">
@@ -81,7 +88,7 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
           <div className="summary__pool-head">
             <span>Pack mastery</span>
             <strong>
-              {masteredNow}/{poolIds.length} · {poolProgress}%
+              {masteredNow}/{poolIds.length} mastered · {poolProgress}%
             </strong>
           </div>
           <span className="mastery__bar" role="progressbar" aria-valuenow={poolProgress} aria-valuemin={0} aria-valuemax={100}>

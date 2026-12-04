@@ -524,6 +524,7 @@ h2 {
 }
 
 .mastery__bar {
+  display: block;
   height: 0.5rem;
   border-radius: 999px;
   background: var(--surface-raised);

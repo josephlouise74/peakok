@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Noto_Sans_JP } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
 
 const inter = Inter({
@@ -39,6 +38,9 @@ export const metadata: Metadata = {
     "romaji practice",
   ],
   alternates: { canonical: "/" },
+  other: {
+    "google-adsense-account": "ca-pub-2163045877780738",
+  },
   openGraph: {
     title: SITE_NAME,
     description: SITE_DESCRIPTION,
@@ -87,10 +89,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             }),
           }}
         />
-        <Script
+        <script
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2163045877780738"
-          strategy="afterInteractive"
           crossOrigin="anonymous"
         />
       </head>
