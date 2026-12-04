@@ -1,0 +1,122 @@
+"use client";
+
+import { BookOpen, Flame, Heart, type LucideIcon } from "lucide-react";
+import { DECKS, getBasicCount, getDeck, SPEEDRUN_QUESTION_COUNT } from "../data/decks";
+import type { AppAction, AppState, GameMode, KanjiChallenge, SaveData } from "../types";
+
+interface DeckScreenProps {
+  state: AppState;
+  dispatch: (action: AppAction) => void;
+  save: SaveData;
+}
+
+const MODES: { mode: GameMode; name: string; description: string; icon: LucideIcon }[] = [
+  { mode: "study", name: "Study", description: "Browse every entry with readings and examples", icon: BookOpen },
+  { mode: "speedrun", name: "Speedrun", description: "Beat the clock — fixed set of questions", icon: Flame },
+  { mode: "survival", name: "Survival", description: "3 hearts — combos multiply your score", icon: Heart },
+];
+
+function bestFor(save: SaveData, deckId: string, mode: GameMode, challenge: KanjiChallenge | null): number {
+  const suffix = challenge ? `:${challenge}` : "";
+  const direct = save.bests[`${deckId}:${mode}${suffix}`];
+  if (direct) return direct.score;
+  // fall back to any challenge variant for display
+  let best = 0;
+  for (const [key, value] of Object.entries(save.bests)) {
+    if (key.startsWith(`${deckId}:${mode}`) && value.score > best) best = value.score;
+  }
+  return best;
+}
+
+export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
+  const deck = state.deckId ? getDeck(state.deckId) : DECKS[0];
+  const isKana = deck.id !== "kanji-n5";
+  const basicCount = isKana ? getBasicCount(deck.id) : deck.count;
+  const fullCount = isKana ? deck.quizCount : deck.count;
+  const effectiveCount = state.includeDakuten ? fullCount : basicCount;
+
+  return (
+    <main className="screen">
+      <button type="button" className="link-back" onClick={() => dispatch({ type: "exitToLobby" })}>
+        ← All decks
+      </button>
+
+      <section className="deck-hero">
+        <span className="deck-hero__native font-kana" style={{ color: `var(${deck.colorToken})` }}>
+          {deck.nativeName}
+        </span>
+        <h1>{deck.name}</h1>
+        <p className="lede">
+          {deck.count} entries · {effectiveCount} in quizzes
+        </p>
+      </section>
+
+      {deck.hasChallengeChoice && (
+        <section className="option-group">
+          <h2>Challenge type</h2>
+          <div className="segmented" role="group" aria-label="Kanji challenge type">
+            {(["meaning", "reading"] as const).map((challenge) => (
+              <button
+                key={challenge}
+                type="button"
+                className={`segmented__btn${state.challenge === challenge ? " is-active" : ""}`}
+                aria-pressed={state.challenge === challenge}
+                onClick={() => dispatch({ type: "selectChallenge", challenge })}
+              >
+                {challenge === "meaning" ? "Meaning → pick English" : "Reading → pick romaji"}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {deck.hasDakutenToggle && (
+        <section className="option-group">
+          <h2>Quiz pool</h2>
+          <div className="segmented" role="group" aria-label="Include dakuten">
+            <button
+              type="button"
+              className={`segmented__btn${!state.includeDakuten ? " is-active" : ""}`}
+              aria-pressed={!state.includeDakuten}
+              onClick={() => dispatch({ type: "setDakuten", include: false })}
+            >
+              Basic · {basicCount}
+            </button>
+            <button
+              type="button"
+              className={`segmented__btn${state.includeDakuten ? " is-active" : ""}`}
+              aria-pressed={state.includeDakuten}
+              onClick={() => dispatch({ type: "setDakuten", include: true })}
+            >
+              + Dakuten · {fullCount}
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className="mode-grid" aria-label="Choose a mode">
+        {MODES.map(({ mode, name, description, icon: Icon }) => {
+          const best = bestFor(save, deck.id, mode, deck.hasChallengeChoice ? state.challenge : null);
+          return (
+            <button
+              key={mode}
+              type="button"
+              className="mode-card tactile"
+              onClick={() => dispatch({ type: "chooseMode", mode, now: Date.now() })}
+            >
+              <span className="mode-card__icon"><Icon size={22} aria-hidden="true" /></span>
+              <span className="mode-card__name">{name}</span>
+              <span className="mode-card__desc">{description}</span>
+              {best > 0 && <span className="mode-card__best">Best {best.toLocaleString()}</span>}
+            </button>
+          );
+        })}
+      </section>
+
+      <p className="deck-note">
+        Speedrun: {SPEEDRUN_QUESTION_COUNT[deck.id]} questions · Survival: answer 15
+        correctly before losing 3 hearts.
+      </p>
+    </main>
+  );
+}

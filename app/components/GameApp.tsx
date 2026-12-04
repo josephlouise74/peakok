@@ -1,17 +1,192 @@
 "use client";
 
-import { useEffect, useReducer } from "react";
-import { QuizScreen } from "../../src/components/QuizScreen";
-import { initialQuizState, quizReducer } from "../../src/game/reducer";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { LobbyScreen } from "../../src/components/LobbyScreen";
+import { DeckScreen } from "../../src/components/DeckScreen";
+import { StudyScreen } from "../../src/components/StudyScreen";
+import { GameScreen } from "../../src/components/GameScreen";
+import { SummaryScreen } from "../../src/components/SummaryScreen";
+import { TopBar } from "../../src/components/TopBar";
+import { getDeckEntries } from "../../src/data/decks";
+import { answerFeedback, applyFeedback } from "../../src/game/feedback";
+import { appReducer, initialAppState } from "../../src/game/reducer";
+import { defaultSave, loadSave, writeSave } from "../../src/game/save";
+import { playSfx, setSfxMuted } from "../../src/game/sfx";
+import { applyTheme } from "../../src/game/theme";
+import type { DeckId, SaveData } from "../../src/types";
+
+function quizTotal(deckId: DeckId): number {
+  return getDeckEntries(deckId, true).filter((entry) => !("quiz" in entry) || entry.quiz).length;
+}
+
+function resultKey(deckId: DeckId, mode: string, challenge: string | null): string {
+  return `${deckId}:${mode}${challenge ? `:${challenge}` : ""}`;
+}
 
 export function GameApp() {
-  const [state, dispatch] = useReducer(quizReducer, undefined, initialQuizState);
+  const [state, baseDispatch] = useReducer(appReducer, undefined, initialAppState);
+  const [save, setSave] = useState<SaveData>(defaultSave);
+  const [hydrated, setHydrated] = useState(false);
+  const processedRound = useRef(0);
+  const answersSeen = useRef(0);
 
+  // wrapped dispatch keeps prefs mirrored into the save blob at the source
+  const dispatch = useCallback((action: Parameters<typeof baseDispatch>[0]) => {
+    baseDispatch(action);
+    if (action.type === "toggleSound") {
+      setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, sound: !prev.prefs.sound } }));
+    } else if (action.type === "setTheme") {
+      setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, theme: action.theme } }));
+    }
+  }, [baseDispatch]);
+
+  // load persisted save once on mount, then hydrate prefs into the reducer
   useEffect(() => {
-    if (state.status !== "playing") return;
-    const interval = window.setInterval(() => dispatch({ type: "tick" }), 1000);
-    return () => window.clearInterval(interval);
-  }, [state.status]);
+    const loaded = loadSave();
+    const frame = window.requestAnimationFrame(() => {
+      dispatch({ type: "hydrate", save: loaded });
+      setSave(loaded);
+      setHydrated(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dispatch]);
 
-  return <QuizScreen state={state} dispatch={dispatch} />;
+  // persist whenever the save blob changes (never during render/SSR)
+  useEffect(() => {
+    if (hydrated) writeSave(save);
+  }, [save, hydrated]);
+
+  // apply theme to <html> and keep sfx mute in sync; re-apply on OS theme changes
+  useEffect(() => {
+    applyTheme(state.theme);
+    setSfxMuted(!state.soundOn);
+    if (state.theme !== "system") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme(state.theme);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [state.theme, state.soundOn]);
+
+  // round timer
+  useEffect(() => {
+    if (state.screen !== "quiz" && state.screen !== "survival") return;
+    const id = window.setInterval(() => dispatch({ type: "tick", now: Date.now() }), 250);
+    return () => window.clearInterval(id);
+  }, [state.screen, dispatch]);
+
+  // mastery: mark items answered correctly at least once
+  useEffect(() => {
+    const fresh = state.answers.slice(answersSeen.current);
+    answersSeen.current = state.answers.length;
+    if (!state.deckId || fresh.length === 0) return;
+    const deckId = state.deckId;
+    setSave((prev) => {
+      const seen = [...(prev.seenCorrect[deckId] ?? [])];
+      let changed = false;
+      for (const answer of fresh) {
+        if (answer.isCorrect && !seen.includes(answer.itemId)) {
+          seen.push(answer.itemId);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const total = quizTotal(deckId);
+      return {
+        ...prev,
+        seenCorrect: { ...prev.seenCorrect, [deckId]: seen },
+        mastery: { ...prev.mastery, [deckId]: total > 0 ? Math.round((seen.length / total) * 100) : 0 },
+      };
+    });
+  }, [state.answers, state.deckId]);
+
+  // round results → bests + lifetime stats, applied once per round
+  useEffect(() => {
+    if (
+      state.screen !== "summary" ||
+      !state.roundEnded ||
+      !state.deckId ||
+      !state.mode ||
+      state.mode === "study" ||
+      processedRound.current === state.roundId
+    ) {
+      return;
+    }
+    processedRound.current = state.roundId;
+    const { deckId, mode, challenge, score, elapsedMs, correctCount, bestCombo, lives } = state;
+    const key = resultKey(deckId, mode, challenge);
+    setSave((prev) => {
+      const previous = prev.bests[key];
+      const bests = { ...prev.bests };
+      if (
+        !previous ||
+        score > previous.score ||
+        (score === previous.score && elapsedMs < previous.timeMs)
+      ) {
+        bests[key] = { score, timeMs: elapsedMs };
+      }
+      const statsEntry = prev.stats[key] ?? { played: 0, correct: 0, bestCombo: 0 };
+      return {
+        ...prev,
+        bests,
+        stats: {
+          ...prev.stats,
+          [key]: {
+            played: statsEntry.played + 1,
+            correct: statsEntry.correct + correctCount,
+            bestCombo: Math.max(statsEntry.bestCombo, bestCombo),
+          },
+        },
+      };
+    });
+    playSfx(mode === "survival" && lives <= 0 ? "gameOver" : "roundClear");
+  }, [state]);
+
+  // keyboard controls
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+
+      if (state.screen === "quiz" || state.screen === "survival") {
+        if (/^[1-4]$/.test(event.key)) {
+          const feedback = answerFeedback(state, Number(event.key) - 1);
+          if (feedback) applyFeedback(feedback, dispatch);
+        } else if (event.key === "r" || event.key === "R") {
+          dispatch({ type: "restartRound", now: Date.now() });
+        } else if (event.key === "Escape") {
+          dispatch({ type: "exitToLobby" });
+        }
+      } else if (state.screen === "summary") {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          dispatch({ type: "restartRound", now: Date.now() });
+        } else if (event.key === "r" || event.key === "R") {
+          dispatch({ type: "restartRound", now: Date.now() });
+        } else if (event.key === "Escape") {
+          dispatch({ type: "navigate", screen: "deck" });
+        }
+      } else if (state.screen === "study") {
+        if (event.key === "Escape") dispatch({ type: "navigate", screen: "deck" });
+      } else if (state.screen === "deck") {
+        if (event.key === "Escape") dispatch({ type: "exitToLobby" });
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [state, dispatch]);
+
+  return (
+    <>
+      <TopBar state={state} dispatch={dispatch} />
+      <div className="app-main">
+        {state.screen === "lobby" && <LobbyScreen state={state} dispatch={dispatch} save={save} />}
+        {state.screen === "deck" && <DeckScreen state={state} dispatch={dispatch} save={save} />}
+        {state.screen === "study" && <StudyScreen state={state} dispatch={dispatch} />}
+        {(state.screen === "quiz" || state.screen === "survival") && (
+          <GameScreen state={state} dispatch={dispatch} />
+        )}
+        {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} />}
+      </div>
+    </>
+  );
 }

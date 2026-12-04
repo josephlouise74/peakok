@@ -1,0 +1,361 @@
+- generic [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e43]:
+        - button "Back" [ref=e149] [cursor=pointer]
+        - generic [ref=e152]: 漢字 N5
+      - generic [ref=e4]:
+        - button "Mute sound" [ref=e5] [cursor=pointer]
+        - button "Switch to dark theme" [ref=e10] [cursor=pointer]
+    - main [ref=e184]:
+      - generic [ref=e185]:
+        - generic [ref=e186]:
+          - group "Filter entries" [ref=e187]:
+            - button "All" [ref=e188] [cursor=pointer]
+            - button "Numbers" [ref=e189] [cursor=pointer]
+            - button "Time" [ref=e190] [cursor=pointer]
+            - button "People" [ref=e191] [cursor=pointer]
+            - button "Body" [ref=e192] [cursor=pointer]
+            - button "Nature" [ref=e193] [cursor=pointer]
+            - button "Places & directions" [ref=e194] [cursor=pointer]
+            - button "Verbs & adjectives" [ref=e195] [cursor=pointer]
+            - button "Core" [ref=e196] [cursor=pointer]
+          - generic [ref=e197]:
+            - button "一 one" [active] [ref=e198] [cursor=pointer]:
+              - generic [ref=e199]: 一
+              - generic [ref=e200]: one
+            - button "二 two" [ref=e201] [cursor=pointer]:
+              - generic [ref=e202]: 二
+              - generic [ref=e203]: two
+            - button "三 three" [ref=e204] [cursor=pointer]:
+              - generic [ref=e205]: 三
+              - generic [ref=e206]: three
+            - button "四 four" [ref=e207] [cursor=pointer]:
+              - generic [ref=e208]: 四
+              - generic [ref=e209]: four
+            - button "五 five" [ref=e210] [cursor=pointer]:
+              - generic [ref=e211]: 五
+              - generic [ref=e212]: five
+            - button "六 six" [ref=e213] [cursor=pointer]:
+              - generic [ref=e214]: 六
+              - generic [ref=e215]: six
+            - button "七 seven" [ref=e216] [cursor=pointer]:
+              - generic [ref=e217]: 七
+              - generic [ref=e218]: seven
+            - button "八 eight" [ref=e219] [cursor=pointer]:
+              - generic [ref=e220]: 八
+              - generic [ref=e221]: eight
+            - button "九 nine" [ref=e222] [cursor=pointer]:
+              - generic [ref=e223]: 九
+              - generic [ref=e224]: nine
+            - button "十 ten" [ref=e225] [cursor=pointer]:
+              - generic [ref=e226]: 十
+              - generic [ref=e227]: ten
+            - button "百 hundred" [ref=e228] [cursor=pointer]:
+              - generic [ref=e229]: 百
+              - generic [ref=e230]: hundred
+            - button "千 thousand" [ref=e231] [cursor=pointer]:
+              - generic [ref=e232]: 千
+              - generic [ref=e233]: thousand
+            - button "万 ten thousand" [ref=e234] [cursor=pointer]:
+              - generic [ref=e235]: 万
+              - generic [ref=e236]: ten thousand
+            - button "円 yen; circle" [ref=e237] [cursor=pointer]:
+              - generic [ref=e238]: 円
+              - generic [ref=e239]: yen; circle
+            - button "時 time; hour" [ref=e240] [cursor=pointer]:
+              - generic [ref=e241]: 時
+              - generic [ref=e242]: time; hour
+            - button "分 minute; to divide" [ref=e243] [cursor=pointer]:
+              - generic [ref=e244]: 分
+              - generic [ref=e245]: minute; to divide
+            - button "半 half" [ref=e246] [cursor=pointer]:
+              - generic [ref=e247]: 半
+              - generic [ref=e248]: half
+            - button "週 week" [ref=e249] [cursor=pointer]:
+              - generic [ref=e250]: 週
+              - generic [ref=e251]: week
+            - button "年 year" [ref=e252] [cursor=pointer]:
+              - generic [ref=e253]: 年
+              - generic [ref=e254]: year
+            - button "月 month; moon" [ref=e255] [cursor=pointer]:
+              - generic [ref=e256]: 月
+              - generic [ref=e257]: month; moon
+            - button "日 day; sun" [ref=e258] [cursor=pointer]:
+              - generic [ref=e259]: 日
+              - generic [ref=e260]: day; sun
+            - button "曜 weekday suffix" [ref=e261] [cursor=pointer]:
+              - generic [ref=e262]: 曜
+              - generic [ref=e263]: weekday suffix
+            - button "火 fire" [ref=e264] [cursor=pointer]:
+              - generic [ref=e265]: 火
+              - generic [ref=e266]: fire
+            - button "水 water" [ref=e267] [cursor=pointer]:
+              - generic [ref=e268]: 水
+              - generic [ref=e269]: water
+            - button "木 tree" [ref=e270] [cursor=pointer]:
+              - generic [ref=e271]: 木
+              - generic [ref=e272]: tree
+            - button "金 gold; money" [ref=e273] [cursor=pointer]:
+              - generic [ref=e274]: 金
+              - generic [ref=e275]: gold; money
+            - button "土 earth; soil" [ref=e276] [cursor=pointer]:
+              - generic [ref=e277]: 土
+              - generic [ref=e278]: earth; soil
+            - button "今 now" [ref=e279] [cursor=pointer]:
+              - generic [ref=e280]: 今
+              - generic [ref=e281]: now
+            - button "毎 every" [ref=e282] [cursor=pointer]:
+              - generic [ref=e283]: 毎
+              - generic [ref=e284]: every
+            - button "今日 today" [ref=e285] [cursor=pointer]:
+              - generic [ref=e286]: 今日
+              - generic [ref=e523]: today
+            - button "早 early" [ref=e287] [cursor=pointer]:
+              - generic [ref=e288]: 早
+              - generic [ref=e289]: early
+            - button "晩 evening" [ref=e290] [cursor=pointer]:
+              - generic [ref=e291]: 晩
+              - generic [ref=e292]: evening
+            - button "午 noon" [ref=e293] [cursor=pointer]:
+              - generic [ref=e294]: 午
+              - generic [ref=e295]: noon
+            - button "人 person" [ref=e296] [cursor=pointer]:
+              - generic [ref=e297]: 人
+              - generic [ref=e298]: person
+            - button "男 man" [ref=e299] [cursor=pointer]:
+              - generic [ref=e300]: 男
+              - generic [ref=e301]: man
+            - button "女 woman" [ref=e302] [cursor=pointer]:
+              - generic [ref=e303]: 女
+              - generic [ref=e304]: woman
+            - button "子 child" [ref=e305] [cursor=pointer]:
+              - generic [ref=e306]: 子
+              - generic [ref=e307]: child
+            - button "父 father" [ref=e308] [cursor=pointer]:
+              - generic [ref=e309]: 父
+              - generic [ref=e310]: father
+            - button "母 mother" [ref=e311] [cursor=pointer]:
+              - generic [ref=e312]: 母
+              - generic [ref=e313]: mother
+            - button "友 friend" [ref=e314] [cursor=pointer]:
+              - generic [ref=e315]: 友
+              - generic [ref=e316]: friend
+            - button "先 ahead; previous" [ref=e317] [cursor=pointer]:
+              - generic [ref=e318]: 先
+              - generic [ref=e319]: ahead; previous
+            - button "生 life; birth" [ref=e320] [cursor=pointer]:
+              - generic [ref=e321]: 生
+              - generic [ref=e322]: life; birth
+            - button "手 hand" [ref=e323] [cursor=pointer]:
+              - generic [ref=e324]: 手
+              - generic [ref=e325]: hand
+            - button "足 foot; leg" [ref=e326] [cursor=pointer]:
+              - generic [ref=e327]: 足
+              - generic [ref=e328]: foot; leg
+            - button "目 eye" [ref=e329] [cursor=pointer]:
+              - generic [ref=e330]: 目
+              - generic [ref=e331]: eye
+            - button "耳 ear" [ref=e332] [cursor=pointer]:
+              - generic [ref=e333]: 耳
+              - generic [ref=e334]: ear
+            - button "口 mouth" [ref=e335] [cursor=pointer]:
+              - generic [ref=e336]: 口
+              - generic [ref=e337]: mouth
+            - button "山 mountain" [ref=e338] [cursor=pointer]:
+              - generic [ref=e339]: 山
+              - generic [ref=e340]: mountain
+            - button "川 river" [ref=e341] [cursor=pointer]:
+              - generic [ref=e342]: 川
+              - generic [ref=e343]: river
+            - button "空 sky" [ref=e344] [cursor=pointer]:
+              - generic [ref=e345]: 空
+              - generic [ref=e346]: sky
+            - button "気 spirit; air" [ref=e347] [cursor=pointer]:
+              - generic [ref=e348]: 気
+              - generic [ref=e349]: spirit; air
+            - button "上 up; above" [ref=e350] [cursor=pointer]:
+              - generic [ref=e351]: 上
+              - generic [ref=e352]: up; above
+            - button "下 down; below" [ref=e353] [cursor=pointer]:
+              - generic [ref=e354]: 下
+              - generic [ref=e355]: down; below
+            - button "中 middle; inside" [ref=e356] [cursor=pointer]:
+              - generic [ref=e357]: 中
+              - generic [ref=e358]: middle; inside
+            - button "右 right" [ref=e359] [cursor=pointer]:
+              - generic [ref=e360]: 右
+              - generic [ref=e361]: right
+            - button "左 left" [ref=e362] [cursor=pointer]:
+              - generic [ref=e363]: 左
+              - generic [ref=e364]: left
+            - button "外 outside" [ref=e365] [cursor=pointer]:
+              - generic [ref=e366]: 外
+              - generic [ref=e367]: outside
+            - button "内 inside" [ref=e368] [cursor=pointer]:
+              - generic [ref=e369]: 内
+              - generic [ref=e370]: inside
+            - button "家 house; home" [ref=e371] [cursor=pointer]:
+              - generic [ref=e372]: 家
+              - generic [ref=e373]: house; home
+            - button "校 school" [ref=e374] [cursor=pointer]:
+              - generic [ref=e375]: 校
+              - generic [ref=e376]: school
+            - button "駅 station" [ref=e377] [cursor=pointer]:
+              - generic [ref=e378]: 駅
+              - generic [ref=e379]: station
+            - button "店 shop" [ref=e380] [cursor=pointer]:
+              - generic [ref=e381]: 店
+              - generic [ref=e382]: shop
+            - button "社 company; shrine" [ref=e383] [cursor=pointer]:
+              - generic [ref=e384]: 社
+              - generic [ref=e385]: company; shrine
+            - button "見 to see" [ref=e386] [cursor=pointer]:
+              - generic [ref=e387]: 見
+              - generic [ref=e388]: to see
+            - button "聞 to hear; to ask" [ref=e389] [cursor=pointer]:
+              - generic [ref=e390]: 聞
+              - generic [ref=e391]: to hear; to ask
+            - button "食 to eat; food" [ref=e392] [cursor=pointer]:
+              - generic [ref=e393]: 食
+              - generic [ref=e394]: to eat; food
+            - button "飲 to drink" [ref=e395] [cursor=pointer]:
+              - generic [ref=e396]: 飲
+              - generic [ref=e397]: to drink
+            - button "行 to go" [ref=e398] [cursor=pointer]:
+              - generic [ref=e399]: 行
+              - generic [ref=e400]: to go
+            - button "来 to come" [ref=e401] [cursor=pointer]:
+              - generic [ref=e402]: 来
+              - generic [ref=e403]: to come
+            - button "帰 to return" [ref=e404] [cursor=pointer]:
+              - generic [ref=e405]: 帰
+              - generic [ref=e406]: to return
+            - button "立 to stand" [ref=e407] [cursor=pointer]:
+              - generic [ref=e408]: 立
+              - generic [ref=e409]: to stand
+            - button "会 to meet; association" [ref=e410] [cursor=pointer]:
+              - generic [ref=e411]: 会
+              - generic [ref=e412]: to meet; association
+            - button "読 to read" [ref=e413] [cursor=pointer]:
+              - generic [ref=e414]: 読
+              - generic [ref=e415]: to read
+            - button "書 to write" [ref=e416] [cursor=pointer]:
+              - generic [ref=e417]: 書
+              - generic [ref=e418]: to write
+            - button "言 to say" [ref=e419] [cursor=pointer]:
+              - generic [ref=e420]: 言
+              - generic [ref=e421]: to say
+            - button "開 to open" [ref=e422] [cursor=pointer]:
+              - generic [ref=e423]: 開
+              - generic [ref=e424]: to open
+            - button "閉 to close" [ref=e425] [cursor=pointer]:
+              - generic [ref=e426]: 閉
+              - generic [ref=e427]: to close
+            - button "入 to enter" [ref=e428] [cursor=pointer]:
+              - generic [ref=e429]: 入
+              - generic [ref=e430]: to enter
+            - button "出 to exit; to go out" [ref=e431] [cursor=pointer]:
+              - generic [ref=e432]: 出
+              - generic [ref=e433]: to exit; to go out
+            - button "休 to rest" [ref=e434] [cursor=pointer]:
+              - generic [ref=e435]: 休
+              - generic [ref=e436]: to rest
+            - button "高 high; expensive" [ref=e437] [cursor=pointer]:
+              - generic [ref=e438]: 高
+              - generic [ref=e439]: high; expensive
+            - button "安 cheap; safe" [ref=e440] [cursor=pointer]:
+              - generic [ref=e441]: 安
+              - generic [ref=e442]: cheap; safe
+            - button "新 new" [ref=e443] [cursor=pointer]:
+              - generic [ref=e444]: 新
+              - generic [ref=e445]: new
+            - button "古 old" [ref=e446] [cursor=pointer]:
+              - generic [ref=e447]: 古
+              - generic [ref=e448]: old
+            - button "長 long" [ref=e449] [cursor=pointer]:
+              - generic [ref=e450]: 長
+              - generic [ref=e451]: long
+            - button "小 small" [ref=e452] [cursor=pointer]:
+              - generic [ref=e453]: 小
+              - generic [ref=e454]: small
+            - button "大 big" [ref=e455] [cursor=pointer]:
+              - generic [ref=e456]: 大
+              - generic [ref=e457]: big
+            - button "多 many" [ref=e458] [cursor=pointer]:
+              - generic [ref=e459]: 多
+              - generic [ref=e460]: many
+            - button "少 few; little" [ref=e461] [cursor=pointer]:
+              - generic [ref=e462]: 少
+              - generic [ref=e463]: few; little
+            - button "白 white" [ref=e464] [cursor=pointer]:
+              - generic [ref=e465]: 白
+              - generic [ref=e466]: white
+            - button "黒 black" [ref=e467] [cursor=pointer]:
+              - generic [ref=e468]: 黒
+              - generic [ref=e469]: black
+            - button "赤 red" [ref=e470] [cursor=pointer]:
+              - generic [ref=e471]: 赤
+              - generic [ref=e472]: red
+            - button "青 blue; green" [ref=e473] [cursor=pointer]:
+              - generic [ref=e474]: 青
+              - generic [ref=e475]: blue; green
+            - button "何 what" [ref=e476] [cursor=pointer]:
+              - generic [ref=e477]: 何
+              - generic [ref=e478]: what
+            - button "語 language; word" [ref=e479] [cursor=pointer]:
+              - generic [ref=e480]: 語
+              - generic [ref=e481]: language; word
+            - button "話 to talk; story" [ref=e482] [cursor=pointer]:
+              - generic [ref=e483]: 話
+              - generic [ref=e484]: to talk; story
+            - button "国 country" [ref=e485] [cursor=pointer]:
+              - generic [ref=e486]: 国
+              - generic [ref=e487]: country
+            - button "名 name" [ref=e488] [cursor=pointer]:
+              - generic [ref=e489]: 名
+              - generic [ref=e490]: name
+            - button "事 thing; matter" [ref=e491] [cursor=pointer]:
+              - generic [ref=e492]: 事
+              - generic [ref=e493]: thing; matter
+            - button "字 character; letter" [ref=e494] [cursor=pointer]:
+              - generic [ref=e495]: 字
+              - generic [ref=e496]: character; letter
+            - button "紙 paper" [ref=e497] [cursor=pointer]:
+              - generic [ref=e498]: 紙
+              - generic [ref=e499]: paper
+            - button "本 book; origin" [ref=e500] [cursor=pointer]:
+              - generic [ref=e501]: 本
+              - generic [ref=e502]: book; origin
+            - button "車 car; vehicle" [ref=e503] [cursor=pointer]:
+              - generic [ref=e504]: 車
+              - generic [ref=e505]: car; vehicle
+            - button "電 electricity" [ref=e506] [cursor=pointer]:
+              - generic [ref=e507]: 電
+              - generic [ref=e508]: electricity
+            - button "力 power; strength" [ref=e509] [cursor=pointer]:
+              - generic [ref=e510]: 力
+              - generic [ref=e511]: power; strength
+            - button "学 study; learning" [ref=e512] [cursor=pointer]:
+              - generic [ref=e513]: 学
+              - generic [ref=e514]: study; learning
+        - complementary "Entry details" [ref=e524]:
+          - generic [ref=e525]:
+            - heading "Details" [level=2] [ref=e526]
+            - button "Play pronunciation" [ref=e527] [cursor=pointer]
+          - generic [ref=e532]:
+            - paragraph [ref=e533]: 一
+            - paragraph [ref=e534]: one
+            - generic [ref=e535]:
+              - generic [ref=e536]:
+                - term [ref=e537]: On'yomi
+                - definition [ref=e538]: いち (ichi)
+              - generic [ref=e539]:
+                - term [ref=e540]: Kun'yomi
+                - definition [ref=e541]: ひと (hito)、 ひとつ (hitotsu)
+            - generic [ref=e542]:
+              - generic [ref=e543]: 一つ
+              - generic [ref=e544]: ひとつ
+              - generic [ref=e545]: one thing
+  - button "Open Next.js Dev Tools" [ref=e128] [cursor=pointer]
+  - alert [ref=e42]

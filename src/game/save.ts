@@ -1,0 +1,105 @@
+import type { DeckId, SaveData, ThemePref } from "../types";
+
+export const SAVE_KEY = "pekok-save-v1";
+
+const DECK_IDS: readonly DeckId[] = ["hiragana", "katakana", "kanji-n5"];
+
+export function defaultSave(): SaveData {
+  return {
+    prefs: { theme: "system", sound: true },
+    mastery: { hiragana: 0, katakana: 0, "kanji-n5": 0 },
+    bests: {},
+    stats: {},
+    seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [] },
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function mergeSave(raw: unknown): SaveData {
+  const base = defaultSave();
+  if (!isRecord(raw)) return base;
+
+  const prefs = isRecord(raw.prefs) ? raw.prefs : {};
+  const theme: ThemePref =
+    prefs.theme === "light" || prefs.theme === "dark" || prefs.theme === "system"
+      ? prefs.theme
+      : base.prefs.theme;
+
+  const mastery = { ...base.mastery };
+  if (isRecord(raw.mastery)) {
+    for (const id of DECK_IDS) {
+      const value = raw.mastery[id];
+      if (typeof value === "number" && Number.isFinite(value)) {
+        mastery[id] = Math.min(100, Math.max(0, value));
+      }
+    }
+  }
+
+  const bests: SaveData["bests"] = {};
+  if (isRecord(raw.bests)) {
+    for (const [key, value] of Object.entries(raw.bests)) {
+      if (
+        isRecord(value) &&
+        typeof value.score === "number" &&
+        typeof value.timeMs === "number"
+      ) {
+        bests[key] = { score: value.score, timeMs: value.timeMs };
+      }
+    }
+  }
+
+  const stats: SaveData["stats"] = {};
+  if (isRecord(raw.stats)) {
+    for (const [key, value] of Object.entries(raw.stats)) {
+      if (isRecord(value)) {
+        stats[key] = {
+          played: typeof value.played === "number" ? value.played : 0,
+          correct: typeof value.correct === "number" ? value.correct : 0,
+          bestCombo: typeof value.bestCombo === "number" ? value.bestCombo : 0,
+        };
+      }
+    }
+  }
+
+  const seenCorrect = { ...base.seenCorrect };
+  if (isRecord(raw.seenCorrect)) {
+    for (const id of DECK_IDS) {
+      const value = raw.seenCorrect[id];
+      if (Array.isArray(value)) {
+        seenCorrect[id] = value.filter((item): item is string => typeof item === "string");
+      }
+    }
+  }
+
+  return {
+    prefs: { theme, sound: typeof prefs.sound === "boolean" ? prefs.sound : base.prefs.sound },
+    mastery,
+    bests,
+    stats,
+    seenCorrect,
+  };
+}
+
+/** Defensive load — corrupted or missing data never crashes the app. */
+export function loadSave(): SaveData {
+  if (typeof window === "undefined") return defaultSave();
+  try {
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (!raw) return defaultSave();
+    return mergeSave(JSON.parse(raw));
+  } catch {
+    return defaultSave();
+  }
+}
+
+export function writeSave(save: SaveData): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch {
+    // storage full or unavailable — persistence is best-effort
+  }
+}

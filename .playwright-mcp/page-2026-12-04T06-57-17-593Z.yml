@@ -1,0 +1,35 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e4]:
+        - button "Mute sound" [ref=e5] [cursor=pointer]
+        - button "Switch to dark theme" [ref=e10] [cursor=pointer]
+    - main [ref=e14]:
+      - generic [ref=e15]:
+        - paragraph [ref=e16]: Pekok Nihongo
+        - heading "Learn Japanese, one deck at a time" [level=1] [ref=e17]
+        - paragraph [ref=e18]: Study hiragana, katakana, and JLPT N5 kanji — then test yourself in speedrun and survival modes.
+      - region "Choose a deck" [ref=e19]:
+        - button "ひらがな Hiragana 71 characters · JLPT N5 Mastery 0% 0" [ref=e20] [cursor=pointer]:
+          - generic [ref=e21]: ひらがな
+          - generic [ref=e22]: Hiragana
+          - generic [ref=e23]: 71 characters · JLPT N5
+          - generic [ref=e24]:
+            - generic [ref=e25]: Mastery 0%
+            - progressbar [ref=e26]
+        - button "カタカナ Katakana 72 characters · JLPT N5 Mastery 0% 0" [ref=e27] [cursor=pointer]:
+          - generic [ref=e28]: カタカナ
+          - generic [ref=e29]: Katakana
+          - generic [ref=e30]: 72 characters · JLPT N5
+          - generic [ref=e31]:
+            - generic [ref=e32]: Mastery 0%
+            - progressbar [ref=e33]
+        - button "漢字 N5 Kanji N5 106 characters Mastery 0% 0" [ref=e34] [cursor=pointer]:
+          - generic [ref=e35]: 漢字 N5
+          - generic [ref=e36]: Kanji N5
+          - generic [ref=e37]: 106 characters
+          - generic [ref=e38]:
+            - generic [ref=e39]: Mastery 0%
+            - progressbar [ref=e40]
+      - paragraph [ref=e41]: Speedrun — answer as many as you can. Survival — 3 hearts, combos multiply your score.
+  - alert [ref=e42]

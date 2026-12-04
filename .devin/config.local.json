@@ -10,7 +10,8 @@
       "Exec(where.exe codegraph)",
       "Exec(codegraph)",
       "Exec(graphify)",
-      "Exec(uv tool)"
+      "Exec(uv tool)",
+      "Exec(true)"
     ]
   }
 }

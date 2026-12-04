@@ -16,8 +16,9 @@ const notoSansJp = Noto_Sans_JP({
 });
 
 export const metadata: Metadata = {
-  title: "Hiragana Romaji Quiz",
-  description: "Type the romaji for each hiragana before time runs out.",
+  title: "Pekok Nihongo",
+  description:
+    "Learn Japanese with three decks — Hiragana, Katakana, and JLPT N5 Kanji — through study, speedrun, and survival modes.",
 };
 
 export const viewport: Viewport = {
@@ -30,9 +31,14 @@ export const viewport: Viewport = {
   ],
 };
 
+const THEME_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem("pekok-save-v1")||"{}");var t=s&&s.prefs&&s.prefs.theme||"system";var d=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}})()`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${notoSansJp.variable}`}>
+    <html lang="en" className={`${inter.variable} ${notoSansJp.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   );

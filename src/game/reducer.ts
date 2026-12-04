@@ -1,80 +1,265 @@
-import { HIRAGANA_ENTRIES } from "../data/kana";
-import {
-  createSeededRandom,
-  isAcceptedAnswer,
-  nextUnansweredIndex,
-  QUIZ_SECONDS,
-  shuffle,
-} from "./logic";
-import type { QuizAction, QuizState } from "../types";
+import { buildQuestions, SURVIVAL_MAX_LIVES, SURVIVAL_TARGET_CORRECT } from "../data/decks";
+import { pointsFor } from "./scoring";
+import type { AppAction, AppState, AnswerRecord, GameMode, Screen } from "../types";
 
-const INITIAL_ORDER_SEED = 0x9e3779b9;
-
-function freshState(status: QuizState["status"], random: () => number): QuizState {
+function initialState(): AppState {
   return {
-    status,
-    order: shuffle(HIRAGANA_ENTRIES, random),
-    answers: {},
+    screen: "lobby",
+    deckId: null,
+    mode: null,
+    challenge: null,
+    includeDakuten: true,
+    studyFilter: null,
+    studyIds: null,
+    selectedEntryId: null,
+    roundId: 0,
+    questions: [],
     currentIndex: 0,
-    secondsLeft: QUIZ_SECONDS,
-    endReason: null,
+    questionShownAt: null,
+    committed: false,
+    lastPick: null,
+    score: 0,
+    combo: 0,
+    bestCombo: 0,
+    lives: SURVIVAL_MAX_LIVES,
+    correctCount: 0,
+    answeredCount: 0,
+    roundStartedAt: null,
+    elapsedMs: 0,
+    answers: [],
+    mistakes: [],
+    roundEnded: false,
+    soundOn: true,
+    theme: "system",
+    saveLoaded: false,
   };
 }
 
-function initialState(): QuizState {
-  return freshState("idle", createSeededRandom(INITIAL_ORDER_SEED));
+export function initialAppState(): AppState {
+  return initialState();
 }
 
-function endState(state: QuizState, endReason: QuizState["endReason"]): QuizState {
-  return { ...state, status: "ended", endReason };
+function roundScreenFor(mode: GameMode | null): Screen {
+  return mode === "survival" ? "survival" : "quiz";
 }
 
-export function quizReducer(state: QuizState, action: QuizAction): QuizState {
+function freshRound(state: AppState, now: number): AppState {
+  if (!state.deckId || !state.mode || state.mode === "study") return state;
+  const questions = buildQuestions(
+    state.deckId,
+    state.mode,
+    state.challenge,
+    state.includeDakuten,
+  );
+  if (questions.length === 0) return state;
+  return {
+    ...state,
+    screen: roundScreenFor(state.mode),
+    questions,
+    roundId: state.roundId + 1,
+    currentIndex: 0,
+    questionShownAt: now,
+    committed: false,
+    lastPick: null,
+    score: 0,
+    combo: 0,
+    bestCombo: 0,
+    lives: SURVIVAL_MAX_LIVES,
+    correctCount: 0,
+    answeredCount: 0,
+    roundStartedAt: now,
+    elapsedMs: 0,
+    answers: [],
+    mistakes: [],
+    roundEnded: false,
+  };
+}
+
+function shouldEndRound(state: AppState): boolean {
+  if (state.roundEnded) return true;
+  if (state.mode === "survival") {
+    return (
+      state.lives <= 0 ||
+      state.correctCount >= SURVIVAL_TARGET_CORRECT ||
+      state.currentIndex >= state.questions.length - 1
+    );
+  }
+  return state.currentIndex >= state.questions.length - 1;
+}
+
+function finishRound(state: AppState, now: number): AppState {
+  const elapsedMs =
+    state.roundStartedAt !== null ? Math.max(state.elapsedMs, now - state.roundStartedAt) : state.elapsedMs;
+  return { ...state, screen: "summary", roundEnded: true, elapsedMs };
+}
+
+function clearRoundFields(state: AppState): AppState {
+  return {
+    ...state,
+    mode: null,
+    challenge: null,
+    questions: [],
+    currentIndex: 0,
+    questionShownAt: null,
+    committed: false,
+    lastPick: null,
+    score: 0,
+    combo: 0,
+    bestCombo: 0,
+    lives: SURVIVAL_MAX_LIVES,
+    correctCount: 0,
+    answeredCount: 0,
+    roundStartedAt: null,
+    elapsedMs: 0,
+    answers: [],
+    mistakes: [],
+    roundEnded: false,
+  };
+}
+
+export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
-    case "start":
-      return freshState("playing", action.random ?? Math.random);
+    case "hydrate":
+      return {
+        ...state,
+        soundOn: action.save.prefs.sound,
+        theme: action.save.prefs.theme,
+        saveLoaded: true,
+      };
+
+    case "navigate":
+      return { ...state, screen: action.screen };
+
+    case "openDeck":
+      return {
+        ...clearRoundFields(state),
+        screen: "deck",
+        deckId: action.deckId,
+        challenge: action.deckId === "kanji-n5" ? "meaning" : null,
+        studyFilter: null,
+        studyIds: null,
+        selectedEntryId: null,
+      };
+
+    case "selectChallenge":
+      return state.deckId === "kanji-n5" ? { ...state, challenge: action.challenge } : state;
+
+    case "setDakuten":
+      return { ...state, includeDakuten: action.include };
+
+    case "setStudyFilter":
+      return { ...state, studyFilter: action.filter, studyIds: null };
+
+    case "openMissedStudy": {
+      if (state.mistakes.length === 0 || !state.deckId) return state;
+      const ids = [...new Set(state.mistakes.map((m) => m.itemId))];
+      return {
+        ...clearRoundFields(state),
+        screen: "study",
+        mode: "study",
+        deckId: state.deckId,
+        studyIds: ids,
+      };
+    }
+
+    case "selectEntry":
+      return { ...state, selectedEntryId: action.id };
+
+    case "chooseMode": {
+      if (!state.deckId) return state;
+      if (action.mode === "study") {
+        return {
+          ...clearRoundFields(state),
+          screen: "study",
+          mode: "study",
+          deckId: state.deckId,
+          studyFilter: null,
+          studyIds: null,
+        };
+      }
+      return freshRound({ ...state, mode: action.mode }, action.now);
+    }
+
+    case "startRound":
+      return freshRound(state, action.now);
+
     case "answer": {
-      if (state.status !== "playing") return state;
-      const entry = state.order[state.currentIndex];
-      if (!entry || state.answers[entry.id] || !isAcceptedAnswer(entry, action.value)) return state;
-      const answers = { ...state.answers, [entry.id]: entry.romaji };
-      const nextIndex = nextUnansweredIndex(state.order, answers, state.currentIndex, 1);
-      if (nextIndex === null) return { ...state, answers, status: "ended", endReason: "completed" };
-      return { ...state, answers, currentIndex: nextIndex };
+      const question = state.questions[state.currentIndex];
+      if (
+        (state.screen !== "quiz" && state.screen !== "survival") ||
+        state.roundEnded ||
+        state.committed ||
+        !question ||
+        action.optionIndex < 0 ||
+        action.optionIndex >= question.options.length
+      ) {
+        return state;
+      }
+      const isCorrect = action.optionIndex === question.answerIndex;
+      const responseMs =
+        state.questionShownAt !== null ? Math.max(0, action.now - state.questionShownAt) : 0;
+      const chosen = question.options[action.optionIndex];
+      const record: AnswerRecord = {
+        itemId: question.itemId,
+        itemLabel: question.itemLabel,
+        chosen,
+        correct: question.answerLabel,
+        isCorrect,
+        responseMs,
+      };
+
+      const isSurvival = state.mode === "survival";
+      const newCombo = isCorrect ? state.combo + 1 : 0;
+      const roundMode = state.mode === "survival" ? "survival" : "speedrun";
+      const scoreGain = isCorrect ? pointsFor(roundMode, state.combo, responseMs) : 0;
+      const lives = isSurvival && !isCorrect ? state.lives - 1 : state.lives;
+
+      return {
+        ...state,
+        committed: true,
+        lastPick: { optionIndex: action.optionIndex, isCorrect },
+        score: state.score + scoreGain,
+        combo: newCombo,
+        bestCombo: Math.max(state.bestCombo, newCombo),
+        lives,
+        correctCount: state.correctCount + (isCorrect ? 1 : 0),
+        answeredCount: state.answeredCount + 1,
+        answers: [...state.answers, record],
+        mistakes: isCorrect ? state.mistakes : [...state.mistakes, record],
+      };
     }
-    case "select": {
-      if (state.status !== "playing" || action.index < 0 || action.index >= state.order.length) return state;
-      const entry = state.order[action.index];
-      if (!entry || state.answers[entry.id]) return state;
-      return { ...state, currentIndex: action.index };
+
+    case "advance": {
+      if (!state.committed || (state.screen !== "quiz" && state.screen !== "survival")) return state;
+      if (shouldEndRound(state)) return finishRound(state, action.now);
+      return {
+        ...state,
+        currentIndex: state.currentIndex + 1,
+        committed: false,
+        lastPick: null,
+        questionShownAt: action.now,
+      };
     }
-    case "next": {
-      if (state.status !== "playing") return state;
-      const index = nextUnansweredIndex(state.order, state.answers, state.currentIndex, 1);
-      return index === null ? state : { ...state, currentIndex: index };
-    }
-    case "previous": {
-      if (state.status !== "playing") return state;
-      const index = nextUnansweredIndex(state.order, state.answers, state.currentIndex, -1);
-      return index === null ? state : { ...state, currentIndex: index };
-    }
-    case "pause":
-      return state.status === "playing" ? { ...state, status: "paused" } : state;
-    case "resume":
-      return state.status === "paused" ? { ...state, status: "playing" } : state;
-    case "giveUp":
-      return state.status === "playing" || state.status === "paused" ? endState(state, "gaveUp") : state;
+
     case "tick": {
-      if (state.status !== "playing") return state;
-      const secondsLeft = Math.max(0, state.secondsLeft - 1);
-      if (secondsLeft <= 0) return { ...state, secondsLeft: 0, status: "ended", endReason: "timedOut" };
-      return { ...state, secondsLeft };
+      if (state.screen !== "quiz" && state.screen !== "survival") return state;
+      if (state.roundStartedAt === null || state.roundEnded) return state;
+      return { ...state, elapsedMs: Math.max(state.elapsedMs, action.now - state.roundStartedAt) };
     }
+
+    case "restartRound":
+      return freshRound(state, action.now);
+
+    case "exitToLobby":
+      return { ...clearRoundFields(state), screen: "lobby", deckId: null, studyFilter: null, studyIds: null, selectedEntryId: null };
+
+    case "toggleSound":
+      return { ...state, soundOn: !state.soundOn };
+
+    case "setTheme":
+      return { ...state, theme: action.theme };
+
     default:
       return state;
   }
-}
-
-export function initialQuizState(): QuizState {
-  return initialState();
 }

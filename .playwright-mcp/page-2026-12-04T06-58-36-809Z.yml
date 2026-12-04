@@ -1,0 +1,36 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e43]:
+        - button "Back" [ref=e44] [cursor=pointer]
+        - generic [ref=e47]: ひらがな
+      - generic [ref=e92]:
+        - generic [ref=e93]:
+          - generic [ref=e94]: Score
+          - strong [ref=e146]: "200"
+        - strong [ref=e147]: "2"
+        - generic [ref=e100]:
+          - generic [ref=e101]: Time
+          - strong [ref=e102]: 0:30.5
+      - generic [ref=e4]:
+        - button "Mute sound" [ref=e5] [cursor=pointer]
+        - button "Switch to dark theme" [ref=e10] [cursor=pointer]
+    - main [ref=e103]:
+      - generic [ref=e104]:
+        - generic [ref=e105]: Question 2/20
+        - generic [ref=e106]: Score 200
+      - generic [ref=e107]:
+        - paragraph [ref=e109]: か
+        - button "Play pronunciation" [ref=e110] [cursor=pointer]
+      - group "Answer options" [ref=e115]:
+        - button "ke" [disabled] [ref=e134]:
+          - generic [aria-hidden] [ref=e135]: "1"
+        - button "ka" [disabled] [ref=e137]:
+          - generic [aria-hidden] [ref=e138]: "2"
+        - button "ko" [disabled] [ref=e140]:
+          - generic [aria-hidden] [ref=e141]: "3"
+        - button "ki" [disabled] [ref=e143]:
+          - generic [aria-hidden] [ref=e144]: "4"
+      - status [ref=e148]: Correct!
+  - button "Open Next.js Dev Tools" [ref=e128] [cursor=pointer]
+  - alert [ref=e42]
