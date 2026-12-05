@@ -47,6 +47,8 @@ export interface FlashcardConfig {
   /** "flip" = free flip + self-grade; "type" = type-to-check gate */
   challengeMode: FlashcardChallengeMode;
   sessionSize: FlashcardSessionSize;
+  /** speak the card's pronunciation when the back face is revealed */
+  autoSpeak: boolean;
 }
 
 /** Back-face payload for flashcard questions — the full reference data a

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { RefreshCw, RotateCcw } from "lucide-react";
 import { cardGradeFeedback, recallTextFeedback, applyFeedback } from "../game/feedback";
 import { speakJapanese } from "../game/speech";
+import { kanjiCombinedLevel } from "../game/mastery";
 import { FlashcardCard } from "./FlashcardCard";
 import type { AppAction, AppState } from "../types";
 
@@ -75,7 +76,6 @@ export function FlashcardScreen({ state, dispatch }: FlashcardScreenProps) {
     if (!feedback) return;
     setExitDirection(direction ?? (correct ? 1 : -1));
     setHintDone(true);
-    navigator.vibrate?.(10);
     applyFeedback(feedback, dispatch);
   };
 
@@ -141,7 +141,35 @@ export function FlashcardScreen({ state, dispatch }: FlashcardScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [question, state.roundEnded, state.committed, isType, showingBack, state, dispatch]);
 
+  // auto-speak the pronunciation once per card when the back face reveals
+  // (flip reveal, or the committed answer in type mode)
+  const autoSpeak = state.flashcardConfig?.autoSpeak ?? false;
+  const lastSpokeKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoSpeak || !showingBack || !question?.speak || !state.soundOn) return;
+    if (lastSpokeKey.current === cardKey) return;
+    lastSpokeKey.current = cardKey;
+    speakJapanese(question.speak);
+  }, [autoSpeak, showingBack, question, cardKey, state.soundOn]);
+
   if (!question) return null;
+
+  // mastery pips on the back face — resolved through originDeckId so mixed
+  // sessions credit the deck each card belongs to
+  const masteryDeck = question.originDeckId ?? state.deckId;
+  const masteryLevel =
+    masteryDeck === "kanji-n5"
+      ? kanjiCombinedLevel(state.kanjiMastery[question.itemId])
+      : masteryDeck === "vocab-opposites"
+        ? (state.vocabMastery[question.itemId]?.level ?? 0)
+        : masteryDeck === "hiragana" || masteryDeck === "katakana"
+          ? (state.kanaMastery[question.itemId]?.level ?? 0)
+          : null;
+
+  // unique cards self-graded "Again" this round
+  const againCount = new Set(
+    state.answers.filter((answer) => !answer.isCorrect).map((answer) => answer.itemId),
+  ).size;
 
   const revealText = question.freeTextCanonical ?? question.answerLabel;
 
@@ -182,6 +210,7 @@ export function FlashcardScreen({ state, dispatch }: FlashcardScreenProps) {
             canSwipe={canGrade}
             canFlip={canFlip}
             exitDirection={exitDirection}
+            masteryLevel={masteryLevel}
             onTapFlip={onFlip}
             onSwipeGrade={(correct) => onGrade(correct)}
           />
@@ -190,6 +219,11 @@ export function FlashcardScreen({ state, dispatch }: FlashcardScreenProps) {
               <p className="flashcard-hint flashcard-face__hint" aria-live="polite">
                 {hintText ?? ""}
               </p>
+              {againCount > 0 && (
+                <p className="flashcard-again">
+                  ↺ {againCount} card{againCount === 1 ? "" : "s"} marked Again
+                </p>
+              )}
               {!hintDone && (
                 <p className="flashcard-keys">
                   <kbd>Space</kbd> flip · <kbd>←</kbd> Again · <kbd>→</kbd> Got it · <kbd>S</kbd> sound

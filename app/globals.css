@@ -13,8 +13,10 @@
   --border: #dedbd2;
   --accent: #f97316;
   --accent-foreground: #ffffff;
+  --accent-text: #c2410c;
   --quiz-highlight: #ffd500;
   --success: #15803d;
+  --success-foreground: #ffffff;
   --success-surface: #dcfce7;
   --danger: #b91c1c;
   --danger-surface: #fee2e2;
@@ -36,8 +38,10 @@
   --border: #3f3f46;
   --accent: #fb923c;
   --accent-foreground: #1c1917;
+  --accent-text: #fdba74;
   --quiz-highlight: #ffd500;
   --success: #86efac;
+  --success-foreground: #1c1917;
   --success-surface: #14532d;
   --danger: #fca5a5;
   --danger-surface: #7f1d1d;
@@ -57,8 +61,10 @@
   --color-surface-raised: var(--surface-raised);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-text: var(--accent-text);
   --color-quiz-highlight: var(--quiz-highlight);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-success-surface: var(--success-surface);
   --color-danger: var(--danger);
   --color-danger-surface: var(--danger-surface);
@@ -2508,12 +2514,6 @@ h2 {
   flex-shrink: 0;
 }
 
-.flashcard-face__hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
 .flashcard-tint {
   position: absolute;
   inset: 0;
@@ -2551,9 +2551,28 @@ h2 {
   -webkit-mask-image: linear-gradient(to bottom, black 82%, transparent 100%);
 }
 
+.flashcard-back__mastery {
+  display: flex;
+  gap: 0.3125rem;
+  margin: 0;
+}
+
+.flashcard-back__pip {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+}
+
+.flashcard-back__pip.is-filled {
+  background: var(--foreground);
+  border-color: var(--foreground);
+}
+
 .flashcard-back__tag {
   margin: 0;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.8125rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -2632,13 +2651,18 @@ h2 {
 
 .flashcard-grade__again {
   border-color: var(--danger);
+  background: var(--danger-surface);
   color: var(--danger);
+}
+
+.flashcard-grade__again:hover {
+  border-color: var(--danger);
 }
 
 .flashcard-grade__gotit {
   background: var(--success);
   border-color: var(--success);
-  color: var(--accent-foreground);
+  color: var(--success-foreground);
 }
 
 .flashcard-show-answer {
@@ -2650,6 +2674,15 @@ h2 {
   min-height: 1.25em;
   color: var(--muted);
   font-size: 0.8125rem;
+  text-align: center;
+}
+
+.flashcard-again {
+  margin: 0;
+  min-height: 1.25em;
+  color: var(--danger);
+  font-size: 0.8125rem;
+  font-weight: 700;
   text-align: center;
 }
 

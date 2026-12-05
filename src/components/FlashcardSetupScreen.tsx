@@ -236,6 +236,33 @@ export function FlashcardSetupScreen({ state, dispatch, save }: FlashcardSetupSc
       </section>
 
       <section className="option-group">
+        <h2>Audio</h2>
+        <div className="segmented" role="group" aria-label="Auto-play pronunciation">
+          <button
+            type="button"
+            className={`segmented__btn${config.autoSpeak ? " is-active" : ""}`}
+            aria-pressed={config.autoSpeak}
+            onClick={() => patch({ autoSpeak: true })}
+          >
+            Auto-play
+          </button>
+          <button
+            type="button"
+            className={`segmented__btn${!config.autoSpeak ? " is-active" : ""}`}
+            aria-pressed={!config.autoSpeak}
+            onClick={() => patch({ autoSpeak: false })}
+          >
+            Manual
+          </button>
+        </div>
+        <p className="deck-note">
+          {config.autoSpeak
+            ? "Pronunciation plays once when each answer is revealed."
+            : "Use the speaker button on the card to hear pronunciation."}
+        </p>
+      </section>
+
+      <section className="option-group">
         <h2>Session size</h2>
         <div className="segmented" role="group" aria-label="Session size">
           {SESSION_SIZES.map(({ value, label }) => (

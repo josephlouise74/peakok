@@ -25,6 +25,7 @@ import {
   masteryLevelMap,
   MASTERED_LEVEL,
   vocabMasteryLevelMap,
+  weakKanaIds,
   weakKanjiIds,
   weakVocabOppositeIds,
 } from "../game/mastery";
@@ -61,6 +62,7 @@ export function defaultFlashcardConfig(deckId: FlashcardConfig["deckId"]): Flash
     questionKind: null,
     challengeMode: "flip",
     sessionSize: "all",
+    autoSpeak: true,
   };
 }
 
@@ -597,7 +599,13 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           action.now,
         );
       }
-      const poolIds = kanaWeakPool(state);
+      // hiragana/katakana: mastery-weak ids for this script first, then the
+      // legacy unseen-items pool, then the full deck via null poolIds
+      const prefix = state.deckId === "katakana" ? "kata-" : "hira-";
+      const weakKana = weakKanaIds(state.kanaMastery, action.now).filter((id) =>
+        id.startsWith(prefix),
+      );
+      const poolIds = weakKana.length > 0 ? weakKana : kanaWeakPool(state);
       return freshRound(
         { ...clearRoundFields(state), mode: "speedrun", roundConfig: quizConfig(poolIds, null) },
         action.now,

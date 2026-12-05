@@ -194,6 +194,15 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
             <RotateCcw size={18} aria-hidden="true" /> Review weak kanji
           </button>
         )}
+        {(state.deckId === "hiragana" || state.deckId === "katakana") && state.mistakes.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "startWeakRound", now: Date.now() })}
+          >
+            <RotateCcw size={18} aria-hidden="true" /> Review weak kana
+          </button>
+        )}
         {state.deckId === "vocab-opposites" && state.mistakes.length > 0 && (
           <button
             type="button"

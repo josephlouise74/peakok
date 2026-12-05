@@ -10,6 +10,7 @@ import {
 } from "motion/react";
 import { Volume2 } from "lucide-react";
 import { speakJapanese } from "../game/speech";
+import { MASTERY_MAX_LEVEL } from "../game/mastery";
 import type { QuizQuestion } from "../types";
 
 export interface FlashcardCardProps {
@@ -24,6 +25,8 @@ export interface FlashcardCardProps {
   canFlip: boolean;
   /** grade direction for the fly-off exit: 1 = right/Got it, -1 = left/Again */
   exitDirection: 1 | -1 | null;
+  /** item mastery level 0–MASTERY_MAX_LEVEL shown as pips on the back face */
+  masteryLevel?: number | null;
   onTapFlip: () => void;
   onSwipeGrade: (correct: boolean) => void;
 }
@@ -60,10 +63,25 @@ function FaceTop({ speak }: { speak?: string }) {
   );
 }
 
-function CardBack({ question }: { question: QuizQuestion }) {
+function CardBack({ question, masteryLevel }: { question: QuizQuestion; masteryLevel?: number | null }) {
   const card = question.card;
   return (
     <div className="flashcard-back">
+      {masteryLevel != null && (
+        <p
+          className="flashcard-back__mastery"
+          role="img"
+          aria-label={`Mastery level ${masteryLevel} of ${MASTERY_MAX_LEVEL}`}
+        >
+          {Array.from({ length: MASTERY_MAX_LEVEL }, (_, index) => (
+            <span
+              key={index}
+              className={`flashcard-back__pip${index < masteryLevel ? " is-filled" : ""}`}
+              aria-hidden="true"
+            />
+          ))}
+        </p>
+      )}
       {card ? (
         <>
           {card.category && <p className="flashcard-back__tag">{card.category}</p>}
@@ -104,6 +122,7 @@ export function FlashcardCard({
   canSwipe,
   canFlip,
   exitDirection,
+  masteryLevel,
   onTapFlip,
   onSwipeGrade,
 }: FlashcardCardProps) {
@@ -213,7 +232,7 @@ export function FlashcardCard({
             animate={faceMotion(true)}
           >
             <FaceTop speak={question.speak} />
-            <CardBack question={question} />
+            <CardBack question={question} masteryLevel={masteryLevel} />
           </motion.div>
         </motion.div>
       </motion.div>

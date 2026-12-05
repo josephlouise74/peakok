@@ -6,6 +6,7 @@ export interface AnswerFeedback {
   action: AppAction;
   sfx: SfxName | null;
   sfxCombo: number;
+  isCorrect: boolean;
   vibrate: boolean;
 }
 
@@ -31,7 +32,8 @@ export function answerFeedback(state: AppState, optionIndex: number): AnswerFeed
     action: { type: "answer", optionIndex, now },
     sfx,
     sfxCombo: newCombo,
-    vibrate: isCorrect,
+    isCorrect,
+    vibrate: true,
   };
 }
 
@@ -55,7 +57,8 @@ export function cardGradeFeedback(state: AppState, correct: boolean): AnswerFeed
     action: { type: "gradeFlashcard", correct, now },
     sfx,
     sfxCombo: newCombo,
-    vibrate: correct,
+    isCorrect: correct,
+    vibrate: true,
   };
 }
 
@@ -81,12 +84,22 @@ export function recallTextFeedback(state: AppState, value: string): AnswerFeedba
     action: { type: "submitRecallText", value, now: Date.now() },
     sfx,
     sfxCombo: newCombo,
-    vibrate: isCorrect,
+    isCorrect,
+    vibrate: true,
   };
 }
 
 export function applyFeedback(feedback: AnswerFeedback, dispatch: (a: AppAction) => void): void {
   dispatch(feedback.action);
   if (feedback.sfx) playSfx(feedback.sfx, feedback.sfxCombo);
-  if (feedback.vibrate) navigator.vibrate?.(12);
+  if (feedback.vibrate) {
+    // semantic patterns: single tick = correct, double-pulse = wrong,
+    // escalating buzz = combo milestone (sfx already escalates the same way)
+    const pattern = feedback.isCorrect
+      ? feedback.sfx === "combo"
+        ? [15, 30, 15, 30, 60]
+        : [12]
+      : [20, 40, 20];
+    navigator.vibrate?.(pattern);
+  }
 }

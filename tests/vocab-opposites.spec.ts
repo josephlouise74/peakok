@@ -137,6 +137,7 @@ test.describe("vocab-opposites — flashcards", () => {
     questionKind: null,
     challengeMode: "flip",
     sessionSize: "all",
+    autoSpeak: false,
     ...patch,
   });
 
