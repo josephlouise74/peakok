@@ -9,6 +9,7 @@ import { isKanjiMastered, kanjiMasteryProgress } from "../game/mastery";
 import { KANJI_N5 } from "../data/kanjiN5";
 import { HIRAGANA_ENTRIES } from "../data/hiragana";
 import { KATAKANA_ENTRIES } from "../data/katakana";
+import { VOCAB_OPPOSITES } from "../data/vocabOpposites";
 import type { AppAction, AppState, SaveData } from "../types";
 
 interface SummaryScreenProps {
@@ -26,12 +27,28 @@ function headline(state: AppState): string {
 }
 
 function speakFor(itemId: string, deckId: string | null): void {
-  if (deckId === "kanji-n5") {
+  // mixed flashcard sessions have deckId null — infer the deck from the item
+  // id prefix (hira-/kata-), the vocab dataset, or fall back to kanji
+  const resolved =
+    deckId ??
+    (itemId.startsWith("kata-")
+      ? "katakana"
+      : itemId.startsWith("hira-")
+        ? "hiragana"
+        : VOCAB_OPPOSITES.some((entry) => entry.id === itemId)
+          ? "vocab-opposites"
+          : "kanji-n5");
+  if (resolved === "vocab-opposites") {
+    const entry = VOCAB_OPPOSITES.find((e) => e.id === itemId);
+    speakJapanese(entry?.word ?? itemId);
+    return;
+  }
+  if (resolved === "kanji-n5") {
     const kanji = KANJI_N5.find((k) => k.character === itemId);
     speakJapanese(kanji?.example.word ?? itemId);
     return;
   }
-  const entries = deckId === "katakana" ? KATAKANA_ENTRIES : HIRAGANA_ENTRIES;
+  const entries = resolved === "katakana" ? KATAKANA_ENTRIES : HIRAGANA_ENTRIES;
   const entry = entries.find((e) => e.id === itemId);
   speakJapanese(entry?.kana ?? itemId);
 }
@@ -39,7 +56,13 @@ function speakFor(itemId: string, deckId: string | null): void {
 export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
   const accuracy = state.answeredCount > 0 ? Math.round((state.correctCount / state.answeredCount) * 100) : 0;
   const deck = state.deckId ? getDeck(state.deckId) : null;
-  const showConfetti = state.mode === "speedrun" || (state.mode === "survival" && state.correctCount >= 15 && state.lives > 0);
+  const isFlashcards = state.mode === "flashcards";
+  const flashcardDeckLabel =
+    state.flashcardConfig?.deckId === "mixed" ? "Mixed decks" : deck?.name ?? "Flashcards";
+  const showConfetti =
+    state.mode === "speedrun" ||
+    (state.mode === "survival" && state.correctCount >= 15 && state.lives > 0) ||
+    (isFlashcards && accuracy >= 80);
 
   // kanji pack progress: mastered count within the round's pool, delta vs
   // the snapshot taken when the round started
@@ -62,7 +85,13 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
       {showConfetti && <Confetti />}
 
       <h1 className="summary__title">{headline(state)}</h1>
-      <p className="summary__deck">{deck ? `${deck.name} · ${state.mode === "survival" ? "Survival" : "Speedrun"}` : ""}</p>
+      <p className="summary__deck">
+        {isFlashcards
+          ? `${flashcardDeckLabel} · Flashcards`
+          : deck
+            ? `${deck.name} · ${state.mode === "survival" ? "Survival" : "Speedrun"}`
+            : ""}
+      </p>
 
       <div className="summary__stats">
         <div className="summary__stat">
@@ -112,7 +141,7 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
                   type="button"
                   className="icon-button icon-button--small"
                   aria-label={`Hear ${mistake.itemLabel}`}
-                  onClick={() => speakFor(mistake.itemId, state.deckId)}
+                  onClick={() => speakFor(mistake.itemId, mistake.originDeckId ?? state.deckId)}
                 >
                   <Volume2 size={16} aria-hidden="true" />
                 </button>
@@ -130,14 +159,24 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
         >
           <RotateCcw size={18} aria-hidden="true" /> Play again
         </button>
-        <button
-          type="button"
-          className="btn-secondary tactile"
-          onClick={() => dispatch({ type: "navigate", screen: "deck" })}
-        >
-          <LayoutGrid size={18} aria-hidden="true" /> Change deck
-        </button>
-        {state.mistakes.length > 0 && (
+        {state.deckId ? (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "navigate", screen: "deck" })}
+          >
+            <LayoutGrid size={18} aria-hidden="true" /> Change deck
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "openFlashcardSetup", from: "lobby" })}
+          >
+            <LayoutGrid size={18} aria-hidden="true" /> Adjust setup
+          </button>
+        )}
+        {state.mistakes.length > 0 && state.deckId && (
           <button
             type="button"
             className="btn-secondary tactile"
@@ -153,6 +192,15 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
             onClick={() => dispatch({ type: "startWeakRound", now: Date.now() })}
           >
             <RotateCcw size={18} aria-hidden="true" /> Review weak kanji
+          </button>
+        )}
+        {state.deckId === "vocab-opposites" && state.mistakes.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "startWeakRound", now: Date.now() })}
+          >
+            <RotateCcw size={18} aria-hidden="true" /> Review weak words
           </button>
         )}
         {state.roundConfig?.customSet && (

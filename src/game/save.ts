@@ -1,18 +1,18 @@
 import { DEFAULT_PACK_SIZE } from "../data/packs";
 import { sanitizeCustomSets, sanitizeKanjiIds } from "../data/customSets";
-import type { DeckId, LearnPrefs, PackSize, SaveData, ThemePref } from "../types";
+import type { DeckId, KanaItemMastery, LearnPrefs, PackSize, SaveData, ThemePref } from "../types";
 
 export const SAVE_KEY = "pekok-save-v1";
 
-const DECK_IDS: readonly DeckId[] = ["hiragana", "katakana", "kanji-n5"];
+const DECK_IDS: readonly DeckId[] = ["hiragana", "katakana", "kanji-n5", "vocab-opposites"];
 
 export function defaultSave(): SaveData {
   return {
     prefs: { theme: "system", sound: true },
-    mastery: { hiragana: 0, katakana: 0, "kanji-n5": 0 },
+    mastery: { hiragana: 0, katakana: 0, "kanji-n5": 0, "vocab-opposites": 0 },
     bests: {},
     stats: {},
-    seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [] },
+    seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [], "vocab-opposites": [] },
     kanjiMastery: {},
     survivalPrefs: {
       pool: "currentPack",
@@ -28,6 +28,8 @@ export function defaultSave(): SaveData {
     customSets: [],
     customSelection: [],
     learnPrefs: { sessionSize: "all", order: "inOrder" },
+    kanaMastery: {},
+    vocabMastery: {},
   };
 }
 
@@ -127,6 +129,12 @@ function mergeSave(raw: unknown): SaveData {
       Array.isArray(raw.customSelection) ? raw.customSelection.filter((c): c is string => typeof c === "string") : [],
     ),
     learnPrefs,
+    kanaMastery: isRecord(raw.kanaMastery)
+      ? (raw.kanaMastery as Record<string, KanaItemMastery>)
+      : base.kanaMastery,
+    vocabMastery: isRecord(raw.vocabMastery)
+      ? (raw.vocabMastery as Record<string, KanaItemMastery>)
+      : base.vocabMastery,
   };
 }
 

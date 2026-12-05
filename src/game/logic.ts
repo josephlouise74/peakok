@@ -5,6 +5,7 @@ export const TYPE_ROMAJI_SECONDS_BY_DECK: Record<DeckId, number> = {
   hiragana: 180,
   katakana: 180,
   "kanji-n5": 360,
+  "vocab-opposites": 240,
 };
 
 export function typeRomajiSeconds(deckId: DeckId): number {

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { Play } from "lucide-react";
 import { buildPacks, isPackUnlockedByLevels, resolveSurvivalPool } from "../data/packs";
 import { getDeckEntries } from "../data/decks";
-import { masteryLevelMap, weakKanjiIds } from "../game/mastery";
+import { masteryLevelMap, weakKanjiIds, weakVocabOppositeIds } from "../game/mastery";
 import type { AppAction, AppState, PackQuizKind, SaveData, SurvivalPoolChoice, SurvivalTimerChoice } from "../types";
 
 interface SurvivalSetupScreenProps {
@@ -57,6 +57,13 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
         customSelection: state.customSelection,
       });
       return ids.length;
+    }
+    if (state.deckId === "vocab-opposites") {
+      if (prefs.pool === "weak") {
+        const weak = weakVocabOppositeIds(save.vocabMastery);
+        return weak.length > 0 ? weak.length : getDeckEntries("vocab-opposites", true).length;
+      }
+      return getDeckEntries("vocab-opposites", true).length;
     }
     if (prefs.pool === "weak" && state.deckId) {
       const seen = new Set(save.seenCorrect[state.deckId] ?? []);

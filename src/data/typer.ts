@@ -3,7 +3,7 @@ import { romajiVariants } from "../game/logic";
 import type { DeckId, DeckEntry, KanaEntry, KanjiN5Entry, TypeRomajiEntry } from "../types";
 
 function isKanaEntry(entry: DeckEntry): entry is KanaEntry {
-  return "kana" in entry;
+  return "accepted" in entry;
 }
 
 function kanaTyperEntry(entry: KanaEntry): TypeRomajiEntry {

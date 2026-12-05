@@ -4,6 +4,7 @@ import {
   SURVIVAL_MAX_LIVES,
   SURVIVAL_TARGET_CORRECT,
 } from "../data/decks";
+import { VOCAB_OPPOSITES } from "../data/vocabOpposites";
 import {
   buildPacks,
   isPackUnlockedByLevels,
@@ -20,13 +21,29 @@ import {
   toggleKanjiId,
   upsertCustomSet,
 } from "../data/customSets";
-import { masteryLevelMap, MASTERED_LEVEL, weakKanjiIds } from "../game/mastery";
+import {
+  masteryLevelMap,
+  MASTERED_LEVEL,
+  vocabMasteryLevelMap,
+  weakKanjiIds,
+  weakVocabOppositeIds,
+} from "../game/mastery";
+import {
+  buildFlashcardQuestions,
+  checkRecallText,
+  recallTextKind,
+  resolveFlashcardPool,
+  type FlashcardContext,
+} from "./flashcards";
 import { pointsFor } from "./scoring";
 import { defaultSave } from "./save";
 import type {
   AppAction,
   AppState,
   AnswerRecord,
+  DeckId,
+  FlashcardConfig,
+  GameMode,
   RoundConfig,
   RoundMode,
   Screen,
@@ -35,6 +52,17 @@ import type {
 
 const TIMER_MS: Record<SurvivalTimerChoice, number> = { off: 0, "10s": 10_000, "5s": 5_000 };
 const RAMP_DEFAULT = { start: 10, step: 5, every: 10 } as const;
+
+export function defaultFlashcardConfig(deckId: FlashcardConfig["deckId"]): FlashcardConfig {
+  return {
+    deckId,
+    poolFilter: "all",
+    customSetId: null,
+    questionKind: null,
+    challengeMode: "flip",
+    sessionSize: "all",
+  };
+}
 
 function initialState(): AppState {
   const defaults = defaultSave();
@@ -79,10 +107,14 @@ function initialState(): AppState {
     packSize: defaults.packSize,
     kanjiMastery: {},
     survivalPrefs: defaults.survivalPrefs,
-    seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [] },
+    seenCorrect: { hiragana: [], katakana: [], "kanji-n5": [], "vocab-opposites": [] },
     customSets: defaults.customSets,
     customSelection: defaults.customSelection,
     learnPrefs: defaults.learnPrefs,
+    flashcardConfig: null,
+    flashcardFrom: null,
+    kanaMastery: {},
+    vocabMastery: {},
   };
 }
 
@@ -90,12 +122,36 @@ export function initialAppState(): AppState {
   return initialState();
 }
 
-function roundScreenFor(mode: RoundMode | null): Screen {
-  return mode === "survival" ? "survival" : "quiz";
+function roundScreenFor(mode: GameMode | null): Screen {
+  if (mode === "survival") return "survival";
+  if (mode === "flashcards") return "flashcards";
+  return "quiz";
+}
+
+/** State slice the flashcard pool/card builders need. */
+function flashcardContext(state: AppState, now: number): FlashcardContext {
+  return {
+    includeDakuten: state.includeDakuten,
+    kanjiMastery: state.kanjiMastery,
+    kanaMastery: state.kanaMastery,
+    vocabMastery: state.vocabMastery,
+    seenCorrect: state.seenCorrect,
+    customSets: state.customSets,
+    customSelection: state.customSelection,
+    now,
+  };
 }
 
 function kanjiLevels(state: AppState): Record<string, number> {
   return state.deckId === "kanji-n5" ? masteryLevelMap(state.kanjiMastery) : {};
+}
+
+/** Per-item mastery levels for the active deck, used for weakest-first
+ *  question ordering. */
+function deckLevels(state: AppState): Record<string, number> {
+  if (state.deckId === "kanji-n5") return masteryLevelMap(state.kanjiMastery);
+  if (state.deckId === "vocab-opposites") return vocabMasteryLevelMap(state.vocabMastery);
+  return {};
 }
 
 function masteredAtStart(state: AppState, poolIds: readonly string[] | null): number {
@@ -106,21 +162,33 @@ function masteredAtStart(state: AppState, poolIds: readonly string[] | null): nu
 }
 
 function freshRound(state: AppState, now: number): AppState {
-  if (!state.deckId || !state.mode || state.mode === "study" || state.mode === "typeRomaji") return state;
-  const config = state.roundConfig;
-  const questions = buildQuestions({
-    deckId: state.deckId,
-    mode: state.mode,
-    challenge: state.challenge,
-    includeDakuten: state.includeDakuten,
-    poolIds: config?.poolIds ?? null,
-    questionKind: config?.questionKind ?? null,
-    choiceCount: config?.choiceCount ?? 4,
-    masteryLevels: kanjiLevels(state),
-    targetCount: config?.targetCount,
-    listenKind: state.listenKind,
-  });
+  if (!state.mode || state.mode === "study" || state.mode === "typeRomaji") return state;
+  const isFlashcards = state.mode === "flashcards";
+  if (isFlashcards ? !state.flashcardConfig : !state.deckId) return state;
+
+  let questions;
+  if (isFlashcards) {
+    const config = state.flashcardConfig;
+    if (!config) return state;
+    const ctx = flashcardContext(state, now);
+    questions = buildFlashcardQuestions(resolveFlashcardPool(config, ctx), config, ctx);
+  } else {
+    const config = state.roundConfig;
+    questions = buildQuestions({
+      deckId: state.deckId as DeckId,
+      mode: state.mode as RoundMode,
+      challenge: state.challenge,
+      includeDakuten: state.includeDakuten,
+      poolIds: config?.poolIds ?? null,
+      questionKind: config?.questionKind ?? null,
+      choiceCount: config?.choiceCount ?? 4,
+      masteryLevels: deckLevels(state),
+      targetCount: config?.targetCount,
+      listenKind: state.listenKind,
+    });
+  }
   if (questions.length === 0) return state;
+  const config = state.roundConfig;
   const ramp = config?.ramp ?? null;
   const timerMs = config?.timerMs ?? 0;
   return {
@@ -196,6 +264,8 @@ function clearRoundFields(state: AppState): AppState {
     answers: [],
     mistakes: [],
     roundEnded: false,
+    flashcardConfig: null,
+    flashcardFrom: null,
   };
 }
 
@@ -253,6 +323,19 @@ function survivalConfig(state: AppState, now: number): RoundConfig | null {
     };
   }
 
+  if (state.deckId === "vocab-opposites") {
+    // mastery-based weak pool, like kanji; empty → full pool
+    const weak = prefs.pool === "weak" ? weakVocabOppositeIds(state.vocabMastery, now) : [];
+    return {
+      poolIds: prefs.pool === "weak" && weak.length > 0 ? weak : null,
+      questionKind: null,
+      choiceCount: prefs.choices,
+      lives: prefs.lives,
+      timerMs,
+      ramp,
+    };
+  }
+
   // kana decks: pool choice maps to all / unseen-only; question type is fixed
   const poolIds = prefs.pool === "weak" ? kanaWeakPool(state) : null;
   return {
@@ -272,6 +355,49 @@ function quizConfig(
   return { poolIds, questionKind, choiceCount: 4, lives: SURVIVAL_MAX_LIVES, timerMs: 0, ramp: null };
 }
 
+/** Shared commit tail for `answer` (MC pick), `submitRecallText` (typed
+ *  challenge) and `gradeFlashcard` (self-grade): combo/score/lives/ramp
+ *  bookkeeping plus answers/mistakes append. */
+function commitAnswerState(
+  state: AppState,
+  record: AnswerRecord,
+  isCorrect: boolean,
+  optionIndex: number,
+): AppState {
+  const isSurvival = state.mode === "survival";
+  const newCombo = isCorrect ? state.combo + 1 : 0;
+  const roundMode = state.mode === "survival" ? "survival" : "speedrun";
+  const scoreGain = isCorrect
+    ? pointsFor(roundMode, state.combo, record.responseMs)
+    : 0;
+  const lives = isSurvival && !isCorrect ? state.lives - 1 : state.lives;
+
+  // ramp: every `every` correct answers deals `step` more questions
+  const ramp = state.roundConfig?.ramp ?? null;
+  let rampSize = state.rampSize;
+  if (isCorrect && ramp) {
+    const newCorrect = state.correctCount + 1;
+    if (newCorrect % ramp.every === 0) {
+      rampSize = Math.min(state.questions.length, rampSize + ramp.step);
+    }
+  }
+
+  return {
+    ...state,
+    committed: true,
+    lastPick: { optionIndex, isCorrect },
+    score: state.score + scoreGain,
+    combo: newCombo,
+    bestCombo: Math.max(state.bestCombo, newCombo),
+    lives,
+    correctCount: state.correctCount + (isCorrect ? 1 : 0),
+    answeredCount: state.answeredCount + 1,
+    answers: [...state.answers, record],
+    mistakes: isCorrect ? state.mistakes : [...state.mistakes, record],
+    rampSize,
+  };
+}
+
 export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "hydrate":
@@ -286,6 +412,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         customSets: action.save.customSets,
         customSelection: action.save.customSelection,
         learnPrefs: action.save.learnPrefs,
+        kanaMastery: action.save.kanaMastery,
+        vocabMastery: action.save.vocabMastery,
         saveLoaded: true,
       };
 
@@ -299,6 +427,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         customSets: action.save.customSets,
         customSelection: action.save.customSelection,
         learnPrefs: action.save.learnPrefs,
+        kanaMastery: action.save.kanaMastery,
+        vocabMastery: action.save.vocabMastery,
       };
 
     case "navigate":
@@ -454,6 +584,19 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           action.now,
         );
       }
+      if (state.deckId === "vocab-opposites") {
+        const weak = weakVocabOppositeIds(state.vocabMastery, action.now);
+        const poolIds = weak.length > 0 ? weak : VOCAB_OPPOSITES.map((e) => e.id);
+        return freshRound(
+          {
+            ...clearRoundFields(state),
+            mode: "speedrun",
+            deckId: "vocab-opposites",
+            roundConfig: quizConfig(poolIds, null),
+          },
+          action.now,
+        );
+      }
       const poolIds = kanaWeakPool(state);
       return freshRound(
         { ...clearRoundFields(state), mode: "speedrun", roundConfig: quizConfig(poolIds, null) },
@@ -532,6 +675,102 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "updateLearnPref":
       return { ...state, learnPrefs: { ...state.learnPrefs, ...action.patch } };
 
+    case "openFlashcardSetup": {
+      // keep an existing config (e.g. returning from the summary screen);
+      // otherwise seed defaults — lobby opens on Mixed, deck opens on that deck
+      const deckId: FlashcardConfig["deckId"] =
+        action.from === "deck" && state.deckId ? state.deckId : "mixed";
+      return {
+        ...state,
+        screen: "flashcardSetup",
+        flashcardFrom: action.from,
+        flashcardConfig: state.flashcardConfig ?? defaultFlashcardConfig(deckId),
+      };
+    }
+
+    case "updateFlashcardPref":
+      return {
+        ...state,
+        flashcardConfig: {
+          ...(state.flashcardConfig ?? defaultFlashcardConfig(state.deckId ?? "mixed")),
+          ...action.patch,
+        },
+      };
+
+    case "startFlashcards": {
+      if (!state.flashcardConfig) return state;
+      const config = state.flashcardConfig;
+      const ctx = flashcardContext(state, action.now);
+      const pool = resolveFlashcardPool(config, ctx);
+      if (pool.length === 0) return state;
+      return freshRound(
+        {
+          ...clearRoundFields(state),
+          mode: "flashcards",
+          // mixed sessions carry no single deckId — per-card originDeckId
+          // on each question drives mastery/seen attribution instead
+          deckId: config.deckId === "mixed" ? null : config.deckId,
+          flashcardConfig: config,
+        },
+        action.now,
+      );
+    }
+
+    case "gradeFlashcard": {
+      const question = state.questions[state.currentIndex];
+      if (
+        state.screen !== "flashcards" ||
+        state.mode !== "flashcards" ||
+        state.roundEnded ||
+        state.committed ||
+        !question?.card
+      ) {
+        return state;
+      }
+      const responseMs =
+        state.questionShownAt !== null ? Math.max(0, action.now - state.questionShownAt) : 0;
+      const record: AnswerRecord = {
+        itemId: question.itemId,
+        itemLabel: question.itemLabel,
+        chosen: action.correct ? "Got it" : "Again",
+        correct: question.answerLabel,
+        isCorrect: action.correct,
+        responseMs,
+        kind: question.kind,
+        originDeckId: question.originDeckId,
+      };
+      return commitAnswerState(state, record, action.correct, -3);
+    }
+
+    case "submitRecallText": {
+      const question = state.questions[state.currentIndex];
+      if (
+        state.screen !== "flashcards" ||
+        state.mode !== "flashcards" ||
+        state.roundEnded ||
+        state.committed ||
+        !question ||
+        !question.freeTextAccepted ||
+        question.freeTextAccepted.length === 0
+      ) {
+        return state;
+      }
+      const isCorrect = checkRecallText(question, action.value);
+      const responseMs =
+        state.questionShownAt !== null ? Math.max(0, action.now - state.questionShownAt) : 0;
+      const record: AnswerRecord = {
+        itemId: question.itemId,
+        itemLabel: question.itemLabel,
+        chosen: action.value.trim() || "—",
+        correct: question.answerLabel,
+        isCorrect,
+        responseMs,
+        kind: recallTextKind(question, action.value),
+        originDeckId: question.originDeckId,
+      };
+      return commitAnswerState(state, record, isCorrect, -2);
+    }
+
     case "markMastery":
       // persisted by GameApp into save.kanjiMastery; no reducer state change
       return state;
@@ -539,7 +778,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "answer": {
       const question = state.questions[state.currentIndex];
       if (
-        (state.screen !== "quiz" && state.screen !== "survival") ||
+        (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") ||
         state.roundEnded ||
         state.committed ||
         !question ||
@@ -551,53 +790,23 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       const isCorrect = action.optionIndex === question.answerIndex;
       const responseMs =
         state.questionShownAt !== null ? Math.max(0, action.now - state.questionShownAt) : 0;
-      const chosen = question.options[action.optionIndex];
       const record: AnswerRecord = {
         itemId: question.itemId,
         itemLabel: question.itemLabel,
-        chosen,
+        chosen: question.options[action.optionIndex],
         correct: question.answerLabel,
         isCorrect,
         responseMs,
         kind: question.kind,
+        originDeckId: question.originDeckId,
       };
-
-      const isSurvival = state.mode === "survival";
-      const newCombo = isCorrect ? state.combo + 1 : 0;
-      const roundMode = state.mode === "survival" ? "survival" : "speedrun";
-      const scoreGain = isCorrect ? pointsFor(roundMode, state.combo, responseMs) : 0;
-      const lives = isSurvival && !isCorrect ? state.lives - 1 : state.lives;
-
-      // ramp: every `every` correct answers deals `step` more questions
-      const ramp = state.roundConfig?.ramp ?? null;
-      let rampSize = state.rampSize;
-      if (isCorrect && ramp) {
-        const newCorrect = state.correctCount + 1;
-        if (newCorrect % ramp.every === 0) {
-          rampSize = Math.min(state.questions.length, rampSize + ramp.step);
-        }
-      }
-
-      return {
-        ...state,
-        committed: true,
-        lastPick: { optionIndex: action.optionIndex, isCorrect },
-        score: state.score + scoreGain,
-        combo: newCombo,
-        bestCombo: Math.max(state.bestCombo, newCombo),
-        lives,
-        correctCount: state.correctCount + (isCorrect ? 1 : 0),
-        answeredCount: state.answeredCount + 1,
-        answers: [...state.answers, record],
-        mistakes: isCorrect ? state.mistakes : [...state.mistakes, record],
-        rampSize,
-      };
+      return commitAnswerState(state, record, isCorrect, action.optionIndex);
     }
 
     case "timeout": {
       const question = state.questions[state.currentIndex];
       if (
-        (state.screen !== "quiz" && state.screen !== "survival") ||
+        (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") ||
         state.roundEnded ||
         state.committed ||
         !question ||
@@ -630,7 +839,12 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "advance": {
-      if (!state.committed || (state.screen !== "quiz" && state.screen !== "survival")) return state;
+      if (
+        !state.committed ||
+        (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards")
+      ) {
+        return state;
+      }
       if (shouldEndRound(state)) return finishRound(state, action.now);
       const nextIndex = state.currentIndex + 1;
       const ramp = state.roundConfig?.ramp ?? null;
@@ -653,7 +867,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "tick": {
-      if (state.screen !== "quiz" && state.screen !== "survival") return state;
+      if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") return state;
       if (state.roundStartedAt === null || state.roundEnded) return state;
       return { ...state, elapsedMs: Math.max(state.elapsedMs, action.now - state.roundStartedAt) };
     }

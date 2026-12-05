@@ -1,5 +1,6 @@
 "use client";
 
+import { Layers } from "lucide-react";
 import { DECKS, getDeckEntries } from "../data/decks";
 import type { AppAction, AppState, DeckId, SaveData } from "../types";
 
@@ -56,7 +57,8 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
               <span className="deck-card__native font-kana">{deck.nativeName}</span>
               <span className="deck-card__name">{deck.name}</span>
               <span className="deck-card__meta">
-                {deck.count} characters{deck.id === "kanji-n5" ? " · JLPT N5" : ""}
+                {deck.count} {deck.id === "vocab-opposites" ? "words" : "characters"}
+                {deck.id === "kanji-n5" ? " · JLPT N5" : deck.id === "vocab-opposites" ? " · Antonyms" : ""}
               </span>
               <span className="mastery">
                 <span className="mastery__label">Mastery {mastery}%</span>
@@ -73,6 +75,18 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
           );
         })}
       </section>
+
+      <button
+        type="button"
+        className="mode-card tactile lobby-flashcards"
+        onClick={() => dispatch({ type: "openFlashcardSetup", from: "lobby" })}
+      >
+        <span className="mode-card__icon"><Layers size={22} aria-hidden="true" /></span>
+        <span className="mode-card__name">Flashcards</span>
+        <span className="mode-card__desc">
+          Flip, swipe, and grade yourself — mixed decks, type-to-check challenge.
+        </span>
+      </button>
 
       <p className="lobby-hint">
         {MODE_LABELS.speedrun} — answer as many as you can. {MODE_LABELS.survival} —

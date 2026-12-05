@@ -1,6 +1,7 @@
 import { HIRAGANA_ENTRIES } from "./hiragana";
 import { KATAKANA_ENTRIES } from "./katakana";
 import { KANJI_N5 } from "./kanjiN5";
+import { VOCAB_OPPOSITES, VOCAB_OPPOSITE_CATEGORY_LABELS } from "./vocabOpposites";
 import { shuffle } from "../game/logic";
 import { romajiVariants } from "../game/logic";
 import type {
@@ -12,6 +13,7 @@ import type {
   KanjiN5Entry,
   KanjiReading,
   PackQuizKind,
+  VocabOppositeEntry,
   QuestionKind,
   QuizQuestion,
 } from "../types";
@@ -22,6 +24,7 @@ export const SPEEDRUN_QUESTION_COUNT: Record<DeckId, number> = {
   hiragana: KANA_SPEEDRUN_COUNT,
   katakana: KANA_SPEEDRUN_COUNT,
   "kanji-n5": KANJI_SPEEDRUN_COUNT,
+  "vocab-opposites": 20,
 };
 export const SURVIVAL_TARGET_CORRECT = 15;
 export const SURVIVAL_MAX_LIVES = 3;
@@ -60,6 +63,17 @@ export const DECKS: readonly Deck[] = [
     hasDakutenToggle: false,
     hasChallengeChoice: true,
   },
+  {
+    id: "vocab-opposites",
+    name: "Opposite Words",
+    nativeName: "反意語",
+    count: VOCAB_OPPOSITES.length,
+    quizCount: VOCAB_OPPOSITES.length,
+    colorToken: "--deck-vocab",
+    modes: ["study", "speedrun", "survival"],
+    hasDakutenToggle: false,
+    hasChallengeChoice: false,
+  },
 ];
 
 export function getDeck(deckId: DeckId): Deck {
@@ -82,6 +96,8 @@ export function getDeckEntries(deckId: DeckId, includeDakuten: boolean): readonl
         : KATAKANA_ENTRIES.filter((entry) => entry.type === "basic");
     case "kanji-n5":
       return KANJI_N5;
+    case "vocab-opposites":
+      return VOCAB_OPPOSITES;
   }
 }
 
@@ -91,10 +107,14 @@ export function getBasicCount(deckId: DeckId): number {
 }
 
 function isKanaEntry(entry: DeckEntry): entry is KanaEntry {
-  return "kana" in entry;
+  return "accepted" in entry;
 }
 
-function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[], choiceCount: number): QuizQuestion {
+export function isVocabOppositeEntry(entry: DeckEntry): entry is VocabOppositeEntry {
+  return "oppositeId" in entry;
+}
+
+export function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[], choiceCount: number): QuizQuestion {
   const others = pool.filter((candidate) => candidate.id !== entry.id);
   // prefer distractors from the same gojuon row, then same script type, then any
   const sameRow = new Set(others.filter((c) => c.row === entry.row).map((c) => c.id));
@@ -250,7 +270,7 @@ function kanjiReadingQuestion(
   };
 }
 
-function kanjiQuestion(
+export function kanjiQuestion(
   entry: KanjiN5Entry,
   pool: readonly KanjiN5Entry[],
   kind: QuestionKind,
@@ -259,6 +279,53 @@ function kanjiQuestion(
   return kind === "reading"
     ? kanjiReadingQuestion(entry, pool, choiceCount)
     : kanjiMeaningQuestion(entry, pool, choiceCount);
+}
+
+function vocabLabel(entry: VocabOppositeEntry): string {
+  return `${entry.word} — ${entry.english}`;
+}
+
+/** "Find the opposite" question. `pool` must be the FULL vocab dataset so
+ *  the partner always resolves and distractors stay plentiful; distractors
+ *  never include the entry itself or its true opposite. `japanesePrompt`
+ *  alternates JP→JP vs EN→JP per question index. */
+export function vocabOppositeQuestion(
+  entry: VocabOppositeEntry,
+  pool: readonly VocabOppositeEntry[],
+  choiceCount: number,
+  japanesePrompt: boolean,
+  random: () => number = Math.random,
+): QuizQuestion {
+  const opposite = pool.find((candidate) => candidate.id === entry.oppositeId);
+  if (!opposite) throw new Error(`Missing opposite for vocab entry: ${entry.id}`);
+  const others = pool.filter(
+    (candidate) => candidate.id !== entry.id && candidate.id !== entry.oppositeId,
+  );
+  const sameCategory = new Set(
+    others.filter((c) => c.category === entry.category).map((c) => c.id),
+  );
+  const tier = (c: VocabOppositeEntry) => (sameCategory.has(c.id) ? 0 : 1);
+  const distractors = uniqueOptions(
+    vocabLabel(opposite),
+    shuffle(others, random)
+      .sort((a, b) => tier(a) - tier(b))
+      .map(vocabLabel),
+    choiceCount - 1,
+  );
+  const options = shuffle([vocabLabel(opposite), ...distractors], random);
+  return {
+    itemId: entry.id,
+    prompt: japanesePrompt ? entry.word : entry.english,
+    promptHint: japanesePrompt
+      ? `${entry.english} (${entry.kana} · ${entry.romaji})`
+      : VOCAB_OPPOSITE_CATEGORY_LABELS[entry.category],
+    speak: entry.word,
+    options,
+    answerIndex: options.indexOf(vocabLabel(opposite)),
+    answerLabel: vocabLabel(opposite),
+    itemLabel: entry.word,
+    revealKana: `${opposite.kana} · ${opposite.romaji}`,
+  };
 }
 
 /** Listening challenge: same options/distractors/mastery kind as the
@@ -296,6 +363,18 @@ function kanjiWeightedOrder(
   random: () => number,
 ): KanjiN5Entry[] {
   return shuffle(pool, random).sort((a, b) => kanjiLevel(a, levels) - kanjiLevel(b, levels));
+}
+
+function vocabLevel(entry: VocabOppositeEntry, levels: MasteryLevels | null | undefined): number {
+  return levels?.[entry.id] ?? 0;
+}
+
+function vocabWeightedOrder(
+  pool: readonly VocabOppositeEntry[],
+  levels: MasteryLevels | null | undefined,
+  random: () => number,
+): VocabOppositeEntry[] {
+  return shuffle(pool, random).sort((a, b) => vocabLevel(a, levels) - vocabLevel(b, levels));
 }
 
 export interface BuildQuestionsOptions {
@@ -342,6 +421,31 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
   } = options;
 
   const idSet = poolIds ? new Set(poolIds) : null;
+
+  if (deckId === "vocab-opposites") {
+    const vocabPool = VOCAB_OPPOSITES.filter((entry) => !idSet || idSet.has(entry.id));
+    const ordered = vocabWeightedOrder(vocabPool, masteryLevels, random);
+    const count =
+      mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
+    let selected = ordered.slice(0, count);
+
+    if (targetCount && idSet && ordered.length > 0 && targetCount > selected.length) {
+      const cycled: VocabOppositeEntry[] = [...selected];
+      while (cycled.length < targetCount) {
+        cycled.push(...vocabWeightedOrder(vocabPool, masteryLevels, random));
+      }
+      selected = cycled
+        .slice(0, targetCount)
+        .sort((a, b) => vocabLevel(a, masteryLevels) - vocabLevel(b, masteryLevels));
+    }
+
+    // distractors always come from the FULL vocab dataset — a restricted
+    // pool would leave too few plausible choices and could drop the partner
+    const distractorPool = VOCAB_OPPOSITES;
+    return selected.map((entry, index) =>
+      vocabOppositeQuestion(entry, distractorPool, choiceCount, index % 2 === 0, random),
+    );
+  }
 
   if (deckId !== "kanji-n5") {
     let kanaPool = getDeckEntries(deckId, includeDakuten).filter(isKanaEntry);

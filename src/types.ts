@@ -1,10 +1,12 @@
-export type DeckId = "hiragana" | "katakana" | "kanji-n5";
-export type GameMode = "study" | "speedrun" | "survival" | "typeRomaji";
+export type DeckId = "hiragana" | "katakana" | "kanji-n5" | "vocab-opposites";
+export type GameMode = "study" | "speedrun" | "survival" | "typeRomaji" | "flashcards";
 export type RoundMode = "speedrun" | "survival";
 export type KanjiChallenge = "meaning" | "reading" | "listening";
 export type QuestionKind = "meaning" | "reading";
 export type PackQuizKind = QuestionKind | "mixed";
-export type Screen = "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary" | "packs" | "learn" | "survivalSetup" | "customSet";
+export type Screen =
+  | "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary"
+  | "packs" | "learn" | "survivalSetup" | "customSet" | "flashcardSetup" | "flashcards";
 export type ThemePref = "light" | "dark" | "system";
 export type PackSize = 10 | 20 | 25;
 export type SurvivalPoolChoice = "currentPack" | "allUnlocked" | "custom" | "weak" | "mySet";
@@ -22,11 +24,44 @@ export interface CustomStudySet {
 
 /** Learn-screen session configuration, persisted in the save. */
 export type LearnSessionSize = 15 | 30 | 50 | "all";
+
+export type FlashcardDeckId = DeckId | "mixed";
+export type FlashcardPoolFilter = "all" | "unmastered" | "weak" | "custom";
+export type FlashcardSessionSize = 10 | 20 | "all";
+export type FlashcardChallengeMode = "flip" | "type";
 export type LearnCardOrder = "shuffled" | "inOrder";
 
 export interface LearnPrefs {
   sessionSize: LearnSessionSize;
   order: LearnCardOrder;
+}
+
+/** Flashcard session configuration — session-scoped, not persisted. */
+export interface FlashcardConfig {
+  deckId: FlashcardDeckId;
+  poolFilter: FlashcardPoolFilter;
+  /** saved custom set id; null = live customSelection */
+  customSetId: string | null;
+  /** kanji only: which accepted-set the type challenge uses; null → mixed */
+  questionKind: PackQuizKind | null;
+  /** "flip" = free flip + self-grade; "type" = type-to-check gate */
+  challengeMode: FlashcardChallengeMode;
+  sessionSize: FlashcardSessionSize;
+}
+
+/** Back-face payload for flashcard questions — the full reference data a
+ *  physical card would show. */
+export interface FlashcardCardData {
+  /** display readings in romaji: kana → [romaji]; kanji → on+kun deduped */
+  readings: readonly string[];
+  /** kanji only: same readings in kana script (display alongside romaji) */
+  readingsKana?: readonly string[];
+  /** kanji meaning segments (kana: []) */
+  meanings: readonly string[];
+  /** kanji only: example word card */
+  example?: KanjiExample;
+  /** kanji category label, e.g. "Numbers" */
+  category?: string;
 }
 
 export interface SurvivalPrefs {
@@ -68,6 +103,15 @@ export interface KanjiKindMastery {
 export interface KanjiItemMastery {
   meaning: KanjiKindMastery;
   reading: KanjiKindMastery;
+}
+
+/** Single-kind mastery for a kana entry or vocab word. Same shape as
+ *  KanjiKindMastery so the same level semantics apply. */
+export interface KanaItemMastery {
+  level: number;
+  correct: number;
+  wrong: number;
+  lastSeen: number;
 }
 
 export type KanaScript = "hiragana" | "katakana";
@@ -121,7 +165,26 @@ export interface KanjiN5Entry {
   extra?: boolean;
 }
 
-export type DeckEntry = KanaEntry | KanjiN5Entry;
+export type VocabOppositeCategory = "adjectives" | "verbs" | "directions-places";
+
+/** One Japanese word in an antonym pair; `oppositeId` points at its partner. */
+export interface VocabOppositeEntry {
+  id: string;
+  /** kanji/kana surface form */
+  word: string;
+  /** hiragana dictionary reading */
+  kana: string;
+  /** romaji with doubled long vowels (ookii, chiisai) */
+  romaji: string;
+  /** English gloss */
+  english: string;
+  oppositeId: string;
+  category: VocabOppositeCategory;
+  /** trap/usage note shown in study detail */
+  note?: string;
+}
+
+export type DeckEntry = KanaEntry | KanjiN5Entry | VocabOppositeEntry;
 
 /** Unified row for the "Type the Romaji" table game, built per deck by
  *  src/data/typer.ts. `accepted` holds normalized romaji variants;
@@ -176,6 +239,20 @@ export interface QuizQuestion {
   revealKana?: string;
   /** audio-only prompt (listening challenge): auto-plays `speak`, kanji hidden */
   listen?: boolean;
+  /** deck this card belongs to — set on flashcard questions so mixed
+   *  sessions attribute mastery/seen to the origin deck */
+  originDeckId?: DeckId;
+  /** flashcard type challenge: what the player should type */
+  typePrompt?: string;
+  /** type challenge: every accepted normalized answer */
+  freeTextAccepted?: readonly string[];
+  /** type challenge kanji: subset of freeTextAccepted that counts as a
+   *  "reading" answer (drives mastery kind on submit) */
+  freeTextReadingAccepted?: readonly string[];
+  /** type challenge: canonical reveal string */
+  freeTextCanonical?: string;
+  /** flashcard questions: back-face payload (readings/meanings/example) */
+  card?: FlashcardCardData;
 }
 
 export interface AnswerRecord {
@@ -186,6 +263,8 @@ export interface AnswerRecord {
   isCorrect: boolean;
   responseMs: number;
   kind?: QuestionKind;
+  /** deck the card belongs to (mixed flashcard sessions) */
+  originDeckId?: DeckId;
 }
 
 export interface AppState {
@@ -250,6 +329,14 @@ export interface AppState {
   customSets: CustomStudySet[];
   customSelection: readonly string[];
   learnPrefs: LearnPrefs;
+  /** flashcard session: last setup configuration */
+  flashcardConfig: FlashcardConfig | null;
+  /** where flashcardSetup was opened from (for back navigation) */
+  flashcardFrom: "lobby" | "deck" | null;
+  /** per-kana mastery (romaji recall), keyed by KanaEntry.id */
+  kanaMastery: Record<string, KanaItemMastery>;
+  /** per-word mastery for the opposite-words deck, keyed by entry.id */
+  vocabMastery: Record<string, KanaItemMastery>;
 }
 
 export interface SaveData {
@@ -270,6 +357,10 @@ export interface SaveData {
   customSets: CustomStudySet[];
   customSelection: string[];
   learnPrefs: LearnPrefs;
+  /** per-kana mastery, keyed by KanaEntry.id */
+  kanaMastery: Record<string, KanaItemMastery>;
+  /** per-word mastery for the opposite-words deck, keyed by entry.id */
+  vocabMastery: Record<string, KanaItemMastery>;
 }
 
 export type AppAction =
@@ -311,6 +402,11 @@ export type AppAction =
   | { type: "startCustomLearn"; now: number; ids?: readonly string[] }
   | { type: "startCustomSetQuiz"; kind: PackQuizKind; now: number }
   | { type: "updateLearnPref"; patch: Partial<LearnPrefs> }
+  | { type: "openFlashcardSetup"; from: "lobby" | "deck" }
+  | { type: "updateFlashcardPref"; patch: Partial<FlashcardConfig> }
+  | { type: "startFlashcards"; now: number }
+  | { type: "gradeFlashcard"; correct: boolean; now: number }
+  | { type: "submitRecallText"; value: string; now: number }
   | { type: "markMastery"; itemId: string; kind: QuestionKind; correct: boolean }
   | { type: "timeout"; now: number }
   | { type: "syncSave"; save: SaveData }

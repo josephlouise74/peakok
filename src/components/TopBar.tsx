@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowLeft, Ellipsis, Flame, Heart, Monitor, Moon, Sun, Volume2, VolumeX } from "lucide-react";
 import { getDeck, SURVIVAL_MAX_LIVES, SURVIVAL_TARGET_CORRECT } from "../data/decks";
 import { formatMs } from "../game/logic";
@@ -28,6 +29,11 @@ function backAction(state: AppState): AppAction {
       return { type: "navigate", screen: "deck" };
     case "survivalSetup":
       return { type: "navigate", screen: "deck" };
+    case "flashcardSetup":
+      return state.flashcardFrom === "deck"
+        ? { type: "navigate", screen: "deck" }
+        : { type: "exitToLobby" };
+    case "flashcards":
     case "quiz":
     case "survival":
     case "summary":
@@ -45,6 +51,9 @@ function progressLabel(state: AppState): string {
   if (state.mode === "survival") {
     return `Correct ${state.correctCount}/${SURVIVAL_TARGET_CORRECT}`;
   }
+  if (state.mode === "flashcards") {
+    return `Card ${state.currentIndex + 1}/${state.questions.length}`;
+  }
   return `Question ${state.currentIndex + 1}/${state.questions.length}`;
 }
 
@@ -61,6 +70,34 @@ const THEME_OPTIONS = [
   { value: "dark", label: "Dark", icon: Moon },
   { value: "system", label: "System", icon: Monitor },
 ] as const;
+
+/** Tweens the displayed score toward `target` so chip digits count up
+ *  instead of jumping. */
+function useCountUp(target: number, duration = 320): number {
+  const [value, setValue] = useState(target);
+  const prev = useRef(target);
+
+  useEffect(() => {
+    const from = prev.current;
+    prev.current = target;
+    if (from === target) {
+      setValue(target);
+      return;
+    }
+    const start = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setValue(Math.round(from + (target - from) * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+
+  return value;
+}
 
 function TopBarMenu({ state, dispatch }: TopBarProps) {
   const [open, setOpen] = useState(false);
@@ -108,6 +145,34 @@ function TopBarMenu({ state, dispatch }: TopBarProps) {
             {state.soundOn ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
             <span>Sound {state.soundOn ? "on" : "off"}</span>
           </button>
+          <div className="topbar__menu-sep" role="separator" />
+          <div className="topbar__menu-links" role="group" aria-label="References">
+            <span className="topbar__menu-label">References</span>
+            <Link
+              href="/learn/hiragana"
+              className="topbar__menu-item topbar__menu-item--link"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+            >
+              Hiragana chart
+            </Link>
+            <Link
+              href="/learn/katakana"
+              className="topbar__menu-item topbar__menu-item--link"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+            >
+              Katakana chart
+            </Link>
+            <Link
+              href="/learn/kanji-n5"
+              className="topbar__menu-item topbar__menu-item--link"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+            >
+              JLPT N5 kanji list
+            </Link>
+          </div>
           <div className="topbar__menu-themes" role="group" aria-label="Theme">
             {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
               <button
@@ -129,8 +194,10 @@ function TopBarMenu({ state, dispatch }: TopBarProps) {
 }
 
 export function TopBar({ state, dispatch }: TopBarProps) {
-  const inRound = state.screen === "quiz" || state.screen === "survival";
+  const inRound =
+    state.screen === "quiz" || state.screen === "survival" || state.screen === "flashcards";
   const deck = state.deckId ? getDeck(state.deckId) : null;
+  const scoreDisplay = useCountUp(state.score);
 
   return (
     <header className="topbar">
@@ -193,7 +260,7 @@ export function TopBar({ state, dispatch }: TopBarProps) {
         <div className="topbar__row topbar__row--chips">
           <span className="hud-stat hud-stat--score" aria-label={`Score ${state.score}`}>
             <span>Score</span>
-            <strong key={state.score} className="hud-stat__pop">{state.score}</strong>
+            <strong key={state.score} className="hud-stat__pop">{scoreDisplay}</strong>
           </span>
           <span className="hud-stat hud-stat--combo">
             <Flame size={16} aria-hidden="true" />

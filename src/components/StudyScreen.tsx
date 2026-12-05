@@ -2,11 +2,21 @@
 
 import { useMemo } from "react";
 import { Volume2, X } from "lucide-react";
-import { getDeck, getDeckEntries } from "../data/decks";
+import { getDeck, getDeckEntries, isVocabOppositeEntry } from "../data/decks";
 import { KANJI_CATEGORIES, KANJI_CATEGORY_LABELS } from "../data/kanjiN5";
+import { VOCAB_OPPOSITE_CATEGORIES, VOCAB_OPPOSITE_CATEGORY_LABELS } from "../data/vocabOpposites";
 import { KanjiDetail } from "./KanjiDetail";
+import { VocabOppositeDetail } from "./VocabOppositeDetail";
 import { speakJapanese } from "../game/speech";
-import type { AppAction, AppState, DeckEntry, KanaEntry, KanjiN5Entry } from "../types";
+import type {
+  AppAction,
+  AppState,
+  DeckEntry,
+  DeckId,
+  KanaEntry,
+  KanjiCategory,
+  VocabOppositeCategory,
+} from "../types";
 
 interface StudyScreenProps {
   state: AppState;
@@ -16,16 +26,24 @@ interface StudyScreenProps {
 const ROW_ORDER = ["a", "ka", "sa", "ta", "na", "ha", "ma", "ya", "ra", "wa", "n"] as const;
 
 function isKana(entry: DeckEntry): entry is KanaEntry {
-  return "kana" in entry;
+  return "accepted" in entry;
 }
 
 function entryKey(entry: DeckEntry): string {
-  return isKana(entry) ? entry.id : entry.character;
+  return "character" in entry ? entry.character : entry.id;
 }
 
 function entrySpeak(entry: DeckEntry): string {
   if (isKana(entry)) return entry.kana;
+  if (isVocabOppositeEntry(entry)) return entry.word;
   return entry.example.word;
+}
+
+function filterLabel(deckId: DeckId | null, filter: string): string {
+  if (deckId === "vocab-opposites") {
+    return VOCAB_OPPOSITE_CATEGORY_LABELS[filter as VocabOppositeCategory] ?? filter;
+  }
+  return KANJI_CATEGORY_LABELS[filter as KanjiCategory] ?? filter;
 }
 
 function KanaDetail({ entry }: { entry: KanaEntry }) {
@@ -54,7 +72,7 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
       const filter = state.studyFilter;
       if (filter) {
         list = list.filter((entry) =>
-          isKana(entry) ? entry.row === filter : (entry as KanjiN5Entry).category === filter,
+          isKana(entry) ? entry.row === filter : entry.category === filter,
         );
       }
     }
@@ -65,7 +83,8 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
 
   const filters = useMemo(() => {
     if (!state.deckId || state.studyIds) return [];
-    if (state.deckId === "kanji-n5") return KANJI_CATEGORIES;
+    if (state.deckId === "kanji-n5") return [...KANJI_CATEGORIES];
+    if (state.deckId === "vocab-opposites") return [...VOCAB_OPPOSITE_CATEGORIES];
     const rows = new Set<string>();
     for (const entry of getDeckEntries(state.deckId, state.includeDakuten)) {
       if (isKana(entry) && entry.row) rows.add(entry.row);
@@ -109,7 +128,7 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
                   className={`chip${activeFilter === filter ? " is-active" : ""}`}
                   onClick={() => pickFilter(filter)}
                 >
-                  {KANJI_CATEGORY_LABELS[filter as keyof typeof KANJI_CATEGORY_LABELS] ?? filter}
+                  {filterLabel(state.deckId, filter)}
                 </button>
               ))}
             </div>
@@ -133,6 +152,11 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
                     <>
                       <span className="study-card__glyph font-kana">{entry.kana}</span>
                       <span className="study-card__sub">{entry.romaji}</span>
+                    </>
+                  ) : isVocabOppositeEntry(entry) ? (
+                    <>
+                      <span className="study-card__glyph font-kana">{entry.word}</span>
+                      <span className="study-card__sub">{entry.english}</span>
                     </>
                   ) : (
                     <>
@@ -159,7 +183,16 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
                 <Volume2 size={20} aria-hidden="true" />
               </button>
             </div>
-            {isKana(selected) ? <KanaDetail entry={selected} /> : <KanjiDetail entry={selected} />}
+            {isKana(selected) ? (
+              <KanaDetail entry={selected} />
+            ) : isVocabOppositeEntry(selected) ? (
+              <VocabOppositeDetail
+                entry={selected}
+                onSelectOpposite={(id) => dispatch({ type: "selectEntry", id })}
+              />
+            ) : (
+              <KanjiDetail entry={selected} />
+            )}
           </aside>
         )}
       </div>

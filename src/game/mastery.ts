@@ -1,5 +1,13 @@
 import { KANJI_N5 } from "../data/kanjiN5";
-import type { KanjiItemMastery, KanjiKindMastery, QuestionKind } from "../types";
+import { HIRAGANA_ENTRIES } from "../data/hiragana";
+import { KATAKANA_ENTRIES } from "../data/katakana";
+import { VOCAB_OPPOSITES } from "../data/vocabOpposites";
+import type {
+  KanaItemMastery,
+  KanjiItemMastery,
+  KanjiKindMastery,
+  QuestionKind,
+} from "../types";
 
 export const MASTERY_MAX_LEVEL = 4;
 /** a kanji counts as mastered for pack progress when BOTH kinds reach this */
@@ -13,6 +21,39 @@ export function emptyKindMastery(): KanjiKindMastery {
 
 export function emptyKanjiMastery(): KanjiItemMastery {
   return { meaning: emptyKindMastery(), reading: emptyKindMastery() };
+}
+
+export function emptyKanaMastery(): KanaItemMastery {
+  return { level: 0, correct: 0, wrong: 0, lastSeen: 0 };
+}
+
+/** Record one kana (romaji recall) answer. Same level semantics as
+ *  recordKanjiAnswer: correct → +1 up to MASTERY_MAX_LEVEL; wrong → drops
+ *  to 1 when the item has prior answers, stays 0 otherwise. */
+export function recordKanaAnswer(
+  record: KanaItemMastery | undefined,
+  correct: boolean,
+  now: number,
+): KanaItemMastery {
+  const prev = record ?? emptyKanaMastery();
+  const hadPriorAnswers = prev.correct + prev.wrong > 0;
+  return {
+    level: correct
+      ? Math.min(MASTERY_MAX_LEVEL, prev.level + 1)
+      : hadPriorAnswers
+        ? 1
+        : 0,
+    correct: prev.correct + (correct ? 1 : 0),
+    wrong: prev.wrong + (correct ? 0 : 1),
+    lastSeen: now,
+  };
+}
+
+export function getKanaMastery(
+  map: Readonly<Record<string, KanaItemMastery>> | undefined,
+  id: string,
+): KanaItemMastery {
+  return map?.[id] ?? emptyKanaMastery();
 }
 
 export function getKanjiMastery(
@@ -95,4 +136,52 @@ export function weakKanjiIds(
     if (recentWrong || lowLevel) ids.push(entry.character);
   }
   return ids;
+}
+
+/** Kana ids due for review: answered at least once and still low-level, or
+ *  a recent wrong answer inside the review window. Mirrors weakKanjiIds. */
+export function weakKanaIds(
+  map: Readonly<Record<string, KanaItemMastery>> | undefined,
+  now: number = Date.now(),
+): string[] {
+  const ids: string[] = [];
+  const entries = [...HIRAGANA_ENTRIES, ...KATAKANA_ENTRIES].filter((e) => e.quiz);
+  for (const entry of entries) {
+    const record = map?.[entry.id];
+    if (!record) continue;
+    const answered = record.correct + record.wrong;
+    if (answered === 0) continue;
+    const recentWrong = record.wrong > 0 && now - record.lastSeen < REVIEW_WINDOW_MS;
+    if (recentWrong || record.level <= 1) ids.push(entry.id);
+  }
+  return ids;
+}
+
+/** Vocab-opposite ids due for review. Mirrors weakKanaIds over the vocab
+ *  dataset. */
+export function weakVocabOppositeIds(
+  map: Readonly<Record<string, KanaItemMastery>> | undefined,
+  now: number = Date.now(),
+): string[] {
+  const ids: string[] = [];
+  for (const entry of VOCAB_OPPOSITES) {
+    const record = map?.[entry.id];
+    if (!record) continue;
+    const answered = record.correct + record.wrong;
+    if (answered === 0) continue;
+    const recentWrong = record.wrong > 0 && now - record.lastSeen < REVIEW_WINDOW_MS;
+    if (recentWrong || record.level <= 1) ids.push(entry.id);
+  }
+  return ids;
+}
+
+/** Flat vocab entry id → level map for weighted question ordering. */
+export function vocabMasteryLevelMap(
+  map: Readonly<Record<string, KanaItemMastery>> | undefined,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const entry of VOCAB_OPPOSITES) {
+    out[entry.id] = map?.[entry.id]?.level ?? 0;
+  }
+  return out;
 }

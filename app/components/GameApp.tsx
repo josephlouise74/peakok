@@ -11,6 +11,8 @@ import { PackScreen } from "../../src/components/PackScreen";
 import { LearnScreen } from "../../src/components/LearnScreen";
 import { CustomSetScreen } from "../../src/components/CustomSetScreen";
 import { SurvivalSetupScreen } from "../../src/components/SurvivalSetupScreen";
+import { FlashcardSetupScreen } from "../../src/components/FlashcardSetupScreen";
+import { FlashcardScreen } from "../../src/components/FlashcardScreen";
 import { TopBar } from "../../src/components/TopBar";
 import { getDeckEntries } from "../../src/data/decks";
 import {
@@ -24,7 +26,7 @@ import {
 } from "../../src/data/customSets";
 import { answerFeedback, applyFeedback } from "../../src/game/feedback";
 import { appReducer, initialAppState } from "../../src/game/reducer";
-import { recordKanjiAnswer } from "../../src/game/mastery";
+import { recordKanaAnswer, recordKanjiAnswer } from "../../src/game/mastery";
 import { defaultSave, loadSave, writeSave } from "../../src/game/save";
 import { playSfx, setSfxMuted } from "../../src/game/sfx";
 import { applyTheme } from "../../src/game/theme";
@@ -34,7 +36,7 @@ function quizTotal(deckId: DeckId): number {
   return getDeckEntries(deckId, true).filter((entry) => !("quiz" in entry) || entry.quiz).length;
 }
 
-function resultKey(deckId: DeckId, mode: string, challenge: string | null): string {
+function resultKey(deckId: string, mode: string, challenge: string | null): string {
   return `${deckId}:${mode}${challenge ? `:${challenge}` : ""}`;
 }
 
@@ -171,47 +173,75 @@ export function GameApp() {
 
   // round timer
   useEffect(() => {
-    if (state.screen !== "quiz" && state.screen !== "survival") return;
+    if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") return;
     const id = window.setInterval(() => dispatch({ type: "tick", now: Date.now() }), 250);
     return () => window.clearInterval(id);
   }, [state.screen, dispatch]);
 
-  // mastery: mark items answered correctly at least once
+  // mastery: mark items answered correctly at least once; kanji/kana get
+  // per-item level tracking. Flashcard answers carry originDeckId so mixed
+  // sessions credit the deck each card actually belongs to.
   useEffect(() => {
     const fresh = state.answers.slice(answersSeen.current);
     answersSeen.current = state.answers.length;
-    if (!state.deckId || fresh.length === 0) return;
-    const deckId = state.deckId;
+    if (fresh.length === 0) return;
     setSave((prev) => {
-      const seen = [...(prev.seenCorrect[deckId] ?? [])];
-      let changed = false;
-      for (const answer of fresh) {
-        if (answer.isCorrect && !seen.includes(answer.itemId)) {
-          seen.push(answer.itemId);
-          changed = true;
-        }
-      }
-      if (!changed && deckId !== "kanji-n5") return prev;
-      const total = quizTotal(deckId);
+      const seenCorrect = { ...prev.seenCorrect };
+      const mastery = { ...prev.mastery };
       const kanjiMastery = { ...prev.kanjiMastery };
-      if (deckId === "kanji-n5") {
-        for (const answer of fresh) {
-          kanjiMastery[answer.itemId] = recordKanjiAnswer(
-            kanjiMastery[answer.itemId],
-            answer.kind ?? "meaning",
-            answer.isCorrect,
-            Date.now(),
-          );
+      const kanaMastery = { ...prev.kanaMastery };
+      const vocabMastery = { ...prev.vocabMastery };
+      const byDeck = new Map<DeckId, typeof fresh>();
+      for (const answer of fresh) {
+        const deckId = answer.originDeckId ?? state.deckId;
+        if (!deckId) continue;
+        const list = byDeck.get(deckId) ?? [];
+        list.push(answer);
+        byDeck.set(deckId, list);
+      }
+      const now = Date.now();
+      for (const [deckId, records] of byDeck) {
+        const seen = [...(seenCorrect[deckId] ?? [])];
+        let seenChanged = false;
+        for (const answer of records) {
+          if (answer.isCorrect && !seen.includes(answer.itemId)) {
+            seen.push(answer.itemId);
+            seenChanged = true;
+          }
+        }
+        if (seenChanged) {
+          seenCorrect[deckId] = seen;
+          const total = quizTotal(deckId);
+          mastery[deckId] = total > 0 ? Math.round((seen.length / total) * 100) : 0;
+        }
+        if (deckId === "kanji-n5") {
+          for (const answer of records) {
+            kanjiMastery[answer.itemId] = recordKanjiAnswer(
+              kanjiMastery[answer.itemId],
+              answer.kind ?? "meaning",
+              answer.isCorrect,
+              now,
+            );
+          }
+        } else if (deckId === "vocab-opposites") {
+          for (const answer of records) {
+            vocabMastery[answer.itemId] = recordKanaAnswer(
+              vocabMastery[answer.itemId],
+              answer.isCorrect,
+              now,
+            );
+          }
+        } else {
+          for (const answer of records) {
+            kanaMastery[answer.itemId] = recordKanaAnswer(
+              kanaMastery[answer.itemId],
+              answer.isCorrect,
+              now,
+            );
+          }
         }
       }
-      return {
-        ...prev,
-        seenCorrect: changed ? { ...prev.seenCorrect, [deckId]: seen } : prev.seenCorrect,
-        mastery: changed
-          ? { ...prev.mastery, [deckId]: total > 0 ? Math.round((seen.length / total) * 100) : 0 }
-          : prev.mastery,
-        kanjiMastery,
-      };
+      return { ...prev, seenCorrect, mastery, kanjiMastery, kanaMastery, vocabMastery };
     });
   }, [state.answers, state.deckId]);
 
@@ -220,7 +250,7 @@ export function GameApp() {
     if (
       state.screen !== "summary" ||
       !state.roundEnded ||
-      !state.deckId ||
+      (!state.deckId && state.mode !== "flashcards") ||
       !state.mode ||
       state.mode === "study" ||
       processedRound.current === state.roundId
@@ -228,8 +258,12 @@ export function GameApp() {
       return;
     }
     processedRound.current = state.roundId;
-    const { deckId, mode, challenge, score, elapsedMs, correctCount, bestCombo, lives } = state;
-    const key = resultKey(deckId, mode, challenge);
+    const { mode, challenge, score, elapsedMs, correctCount, bestCombo, lives } = state;
+    // mixed flashcard sessions have no single deckId — key bests/stats under
+    // the synthetic "mixed" deck while per-item mastery credits origin decks
+    const keyDeck =
+      mode === "flashcards" && state.flashcardConfig?.deckId === "mixed" ? "mixed" : state.deckId;
+    const key = resultKey(keyDeck ?? "unknown", mode, challenge);
     setSave((prev) => {
       const previous = prev.bests[key];
       const bests = { ...prev.bests };
@@ -263,10 +297,16 @@ export function GameApp() {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
-      if (state.screen === "quiz" || state.screen === "survival") {
+      if (state.screen === "quiz" || state.screen === "survival" || state.screen === "flashcards") {
         if (/^[1-6]$/.test(event.key)) {
           const feedback = answerFeedback(state, Number(event.key) - 1);
           if (feedback) applyFeedback(feedback, dispatch);
+        } else if (state.screen === "flashcards") {
+          if (event.key === "r" || event.key === "R") {
+            dispatch({ type: "restartRound", now: Date.now() });
+          } else if (event.key === "Escape") {
+            dispatch({ type: "exitToLobby" });
+          }
         } else if (event.key === "r" || event.key === "R") {
           dispatch({ type: "restartRound", now: Date.now() });
         } else if (event.key === "Escape") {
@@ -325,6 +365,10 @@ export function GameApp() {
         {state.screen === "survivalSetup" && (
           <SurvivalSetupScreen state={state} dispatch={dispatch} save={save} />
         )}
+        {state.screen === "flashcardSetup" && (
+          <FlashcardSetupScreen state={state} dispatch={dispatch} save={save} />
+        )}
+        {state.screen === "flashcards" && <FlashcardScreen state={state} dispatch={dispatch} />}
       </div>
     </>
   );

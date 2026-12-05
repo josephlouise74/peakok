@@ -32,7 +32,7 @@ function bestFor(save: SaveData, deckId: string, mode: GameMode, challenge: Kanj
 
 export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
   const deck = state.deckId ? getDeck(state.deckId) : DECKS[0];
-  const isKana = deck.id !== "kanji-n5";
+  const isKana = deck.id === "hiragana" || deck.id === "katakana";
   const basicCount = isKana ? getBasicCount(deck.id) : deck.count;
   const fullCount = isKana ? deck.quizCount : deck.count;
   const effectiveCount = state.includeDakuten ? fullCount : basicCount;
@@ -138,6 +138,15 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
             <span className="mode-card__desc">Hand-pick kanji to study and quiz</span>
           </button>
         )}
+        <button
+          type="button"
+          className="mode-card tactile"
+          onClick={() => dispatch({ type: "openFlashcardSetup", from: "deck" })}
+        >
+          <span className="mode-card__icon"><Layers size={22} aria-hidden="true" /></span>
+          <span className="mode-card__name">Flashcards</span>
+          <span className="mode-card__desc">Flip and grade yourself — optional type-to-check</span>
+        </button>
         {MODES.filter(({ mode }) => deck.modes.includes(mode)).map(({ mode, name, description, icon: Icon }) => {
           const best = bestFor(save, deck.id, mode, deck.hasChallengeChoice ? state.challenge : null);
           const modeDescription =
