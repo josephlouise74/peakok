@@ -23,6 +23,7 @@ export type Screen =
   | "session"
   | "mistakes"
   | "account"
+  | "multiplayer"
   | "admin"
   | "adminUser"
   | "adminSession";

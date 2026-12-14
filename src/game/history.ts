@@ -22,7 +22,7 @@ export const HISTORY_KEY = "pekok-history-v1";
 export const MAX_HISTORY_SESSIONS = 200;
 export const MAX_HISTORY_FEEDBACK = 5000;
 
-export type HistoryGameMode = "speedrun" | "survival" | "flashcards" | "typeRomaji";
+export type HistoryGameMode = "speedrun" | "survival" | "flashcards" | "typeRomaji" | "multiplayer";
 
 /** Whether the session ran to its natural end. Gameplay outcome is
  *  `endReason`, not `status` (Decision C). */
@@ -134,6 +134,11 @@ export type SessionResult =
       timeUsedSeconds: number;
       answeredIds: readonly string[];
       unanswered: readonly { id: string; glyph: string; canonical: string; hint?: string }[];
+    }
+  | {
+      kind: "multiplayer";
+      rank: number | null;
+      matchId: string | null;
     };
 
 export interface GameSessionRecord {
@@ -520,7 +525,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const GAME_MODES: readonly string[] = ["speedrun", "survival", "flashcards", "typeRomaji"];
+const GAME_MODES: readonly string[] = [
+  "speedrun",
+  "survival",
+  "flashcards",
+  "typeRomaji",
+  "multiplayer",
+];
 const STATUSES: readonly string[] = ["completed", "abandoned"];
 const END_REASONS: readonly string[] = [
   "completed",

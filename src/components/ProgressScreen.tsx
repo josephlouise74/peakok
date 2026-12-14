@@ -110,12 +110,12 @@ export function ProgressScreen({ dispatch }: ProgressScreenProps) {
           onClick={() => dispatch({ type: "navigate", screen: "account" })}
         >
           <UserRound size={20} aria-hidden="true" />
-          <span className="deck-card__name">Account</span>
-          <span className="deck-card__meta">Guest mode and sign-in options</span>
+          <span className="deck-card__name">My Profile</span>
+          <span className="deck-card__meta">Identity, sync, and sign-in options</span>
         </button>
       </nav>
 
-      <p className="lobby-hint">History is stored locally in this browser.</p>
+      <p className="lobby-hint">History is stored locally and synced when you sign in.</p>
     </main>
   );
 }

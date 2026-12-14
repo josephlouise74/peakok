@@ -28,7 +28,14 @@ const USER_SORTS = new Set([
 const SESSION_SORTS = new Set(["started_desc", "started_asc", "duration_desc", "score_desc"]);
 const FEEDBACK_KINDS = new Set(["incorrect_answer", "timeout", "self_grade_again"]);
 const SESSION_STATUSES = new Set(["completed", "abandoned"]);
-const GAME_MODES = new Set(["speedrun", "survival", "flashcards", "typeRomaji", "learn"]);
+const GAME_MODES = new Set([
+  "speedrun",
+  "survival",
+  "flashcards",
+  "typeRomaji",
+  "learn",
+  "multiplayer",
+]);
 const ACTIONS = new Set([
   "overview",
   "list_users",
@@ -85,9 +92,7 @@ async function audit(
   }
 }
 
-async function requireAdmin(req: Request): Promise<
-  { ctx: AdminContext } | { response: Response }
-> {
+async function requireAdmin(req: Request): Promise<{ ctx: AdminContext } | { response: Response }> {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {
     return { response: json({ error: "Missing authorization token." }, 401) };
@@ -146,10 +151,17 @@ async function actionOverview(ctx: AdminContext): Promise<Response> {
       .limit(10),
   ]);
 
-  return json({ stats: row ?? null, recentUsers: recentUsers ?? [], recentSessions: recentSessions ?? [] });
+  return json({
+    stats: row ?? null,
+    recentUsers: recentUsers ?? [],
+    recentSessions: recentSessions ?? [],
+  });
 }
 
-async function actionListUsers(ctx: AdminContext, body: Record<string, unknown>): Promise<Response> {
+async function actionListUsers(
+  ctx: AdminContext,
+  body: Record<string, unknown>,
+): Promise<Response> {
   const page = clampInt(body.page, 1, 1, 100000);
   const pageSize = clampInt(body.pageSize, 25, 1, MAX_PAGE_SIZE);
   const sort = USER_SORTS.has(String(body.sort)) ? String(body.sort) : "created_desc";
@@ -185,7 +197,10 @@ async function actionListUsers(ctx: AdminContext, body: Record<string, unknown>)
   });
 }
 
-async function actionUserOverview(ctx: AdminContext, body: Record<string, unknown>): Promise<Response> {
+async function actionUserOverview(
+  ctx: AdminContext,
+  body: Record<string, unknown>,
+): Promise<Response> {
   const userId = body.userId;
   if (!isUuid(userId)) return json({ error: "Invalid user id." }, 400);
 
@@ -222,7 +237,8 @@ async function actionUserOverview(ctx: AdminContext, body: Record<string, unknow
           avatarUrl: (u.user_metadata?.avatar_url as string | undefined) ?? null,
           provider:
             (u.app_metadata?.provider as string | undefined) ??
-            ((u.app_metadata?.providers as string[] | undefined)?.[0] ?? null),
+            (u.app_metadata?.providers as string[] | undefined)?.[0] ??
+            null,
           emailConfirmedAt: u.email_confirmed_at ?? null,
           createdAt: u.created_at ?? null,
           lastSignInAt: u.last_sign_in_at ?? null,
@@ -234,7 +250,10 @@ async function actionUserOverview(ctx: AdminContext, body: Record<string, unknow
   });
 }
 
-async function actionUserSessions(ctx: AdminContext, body: Record<string, unknown>): Promise<Response> {
+async function actionUserSessions(
+  ctx: AdminContext,
+  body: Record<string, unknown>,
+): Promise<Response> {
   const userId = body.userId;
   if (!isUuid(userId)) return json({ error: "Invalid user id." }, 400);
   const page = clampInt(body.page, 1, 1, 100000);
@@ -289,7 +308,10 @@ async function actionUserSessions(ctx: AdminContext, body: Record<string, unknow
   return json({ sessions: data ?? [], total: count ?? 0, page, pageSize });
 }
 
-async function actionSessionDetail(ctx: AdminContext, body: Record<string, unknown>): Promise<Response> {
+async function actionSessionDetail(
+  ctx: AdminContext,
+  body: Record<string, unknown>,
+): Promise<Response> {
   const userId = body.userId;
   const sessionId = body.sessionId;
   if (!isUuid(userId) || !isUuid(sessionId)) {
@@ -316,7 +338,10 @@ async function actionSessionDetail(ctx: AdminContext, body: Record<string, unkno
   return json({ session, feedback: feedback ?? [] });
 }
 
-async function actionUserFeedback(ctx: AdminContext, body: Record<string, unknown>): Promise<Response> {
+async function actionUserFeedback(
+  ctx: AdminContext,
+  body: Record<string, unknown>,
+): Promise<Response> {
   const userId = body.userId;
   if (!isUuid(userId)) return json({ error: "Invalid user id." }, 400);
   const page = clampInt(body.page, 1, 1, 100000);

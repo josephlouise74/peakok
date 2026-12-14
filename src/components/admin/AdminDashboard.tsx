@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ChevronRight, Users } from "lucide-react";
+import { ArrowLeft, ChevronRight, Users } from "lucide-react";
 import type { AppAction } from "../../types";
 import {
   adminOverview,
@@ -48,6 +48,14 @@ export function AdminDashboard({ dispatch, client }: AdminDashboardProps) {
 
   return (
     <main className="screen admin-screen">
+      <button
+        type="button"
+        className="btn-secondary tactile admin-back"
+        onClick={() => dispatch({ type: "exitToLobby" })}
+      >
+        <ArrowLeft size={16} aria-hidden="true" /> Back to Pekok
+      </button>
+
       <section className="lobby-hero">
         <p className="eyebrow">Administration</p>
         <h1>Admin dashboard</h1>

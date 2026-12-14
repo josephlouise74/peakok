@@ -8,6 +8,7 @@ export const MODE_LABELS: Record<GameSessionRecord["gameMode"], string> = {
   survival: "Survival",
   flashcards: "Flashcards",
   typeRomaji: "Type the Romaji",
+  multiplayer: "Multiplayer",
 };
 
 export const END_REASON_LABELS: Record<SessionEndReason, string> = {

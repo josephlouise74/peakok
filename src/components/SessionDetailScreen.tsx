@@ -106,6 +106,17 @@ export function SessionDetailScreen({ state, dispatch }: SessionDetailScreenProp
         )}
       </div>
 
+      {result.kind === "multiplayer" && (
+        <section className="session-block" aria-label="Multiplayer result">
+          <h2 className="progress-section__title">Multiplayer</h2>
+          <p>
+            {result.rank !== null
+              ? `Finished #${result.rank} in the room.`
+              : "Multiplayer match — rank unavailable."}
+          </p>
+        </section>
+      )}
+
       {result.kind === "typeRomaji" && (
         <section className="session-block" aria-label="Typing result">
           <h2 className="progress-section__title">Typing</h2>

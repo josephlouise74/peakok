@@ -1,5 +1,27 @@
 # PEAKOK Implementation Progress
 
+## Task: Profile and Multiplayer Planning — Documentation Complete / Application Implementation Not Started — 2026-12-15 ✅ DOCS ONLY
+
+Full product-planning documentation package produced after read-only discovery of the repo and production Supabase. **No application code, database, configuration, deployment, dependency, or production data was modified.**
+
+**Documents created:**
+
+- `docs/PRODUCT_DISCOVERY_AND_CURRENT_STATE.md` — verified architecture, game inventory (corrected screen union), auth/sync/admin inventory, prod schema + RLS verified via Supabase MCP, gaps, tool inventory.
+- `docs/ADMIN_AND_PLAYER_EXPERIENCE_SPEC.md` — admin remains a full player; Admin Dashboard is navigation, not a role switch; security boundary; acceptance criteria.
+- `docs/PROFILE_AND_THREE_DOT_MENU_UX_SPEC.md` — grouped menu proposal (ACCOUNT/PREFERENCES/REFERENCES), My Profile IA, sync status, states matrix, wireframes.
+- `docs/MULTIPLAYER_PRODUCT_BRAINSTORM.md` — friends-room competitive MVP recommendation, room config, `?room=` invite links, hybrid guest identity, mode matrix.
+- `docs/MULTIPLAYER_GAMEPLAY_AND_ROOM_LIFECYCLE.md` — room/player state machines, all required flows, race-condition rules.
+- `docs/MULTIPLAYER_TECHNICAL_ARCHITECTURE.md` — Realtime Broadcast+Presence vs Postgres Changes (Context7-verified), `rooms-api` Edge Function proposal, hybrid match authority, static-export invite strategy.
+- `docs/MULTIPLAYER_DATA_MODEL_AND_SECURITY.md` — proposed `multiplayer_*` schema (not created), RLS sketch, passcode hashing, rate limits, solo/mp history isolation.
+- `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md` — 9 phases with dependencies, files, DB/backend/UI/security/tests/acceptance per phase.
+- `docs/PRODUCT_DECISIONS_AND_OPEN_QUESTIONS.md` — confirmed requirements, recommended defaults, 15 open decisions, deferred items, unknowns to verify.
+
+**Key verified findings:** admin infra fully deployed and working (admin_users row confirmed, admin-api live, RLS verified); current menu has "Admin" item + AccountScreen button but no "Admin Dashboard" label or explicit "Back to Pekok"; no My Profile menu entry exists (account reachable via Progress only); zero Realtime usage today; production DB has all 6 expected tables.
+
+**Next step (requires user authorization):** resolve open decisions in `PRODUCT_DECISIONS_AND_OPEN_QUESTIONS.md` §C, then begin Phase 1 (admin/player navigation) or Phase 2 (profile/menu) per `PRODUCT_IMPLEMENTATION_ROADMAP.md`.
+
+---
+
 ## Task: Authentication Modal & Desktop UI Refactor — 2026-12-14 ✅ COMPLETE
 
 Auth modal (email OTP + Google + guest continuation), single shared Supabase client, auth state machine with loading shell, account-owner guards, sync user-id revalidation, desktop lobby grid/layout fixes, and E2E coverage — all verified.
@@ -352,3 +374,64 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 **Verification:** `npm run verify` PASS · `npm run build` PASS · `npx playwright test --project=chromium --workers=2` **55/55 PASS** · MCP Playwright pass: configured auth modal, dark-mode survival computed styles, real-admin dashboard.
 
 **Pending:** production redeploy (push to main) then confirm the live modal shows Google Sign-In; real sign-in on the production URL itself.
+
+---
+
+## Task: Phase 0–2 — Admin/player navigation, My Profile, three-dot menu — COMPLETE (local, pending deploy)
+
+**Scope:** `docs/PRODUCT_*` + `MULTIPLAYER_*` implementation per approved plan. No multiplayer features, no DB/backend changes.
+
+**Phase 0 — decisions + Realtime spike:**
+
+- `PRODUCT_DECISIONS_AND_OPEN_QUESTIONS.md`: C1 → "My Profile", C15 → sync status line only, U2 resolved by spike; multiplayer decisions C2–C14 remain open for their phases.
+- `spike-realtime.mjs` (temporary, not committed): public-channel broadcast + presence verified working on `wreywwcwmdqnyisnqnos`; private-channel join correctly rejected (`CHANNEL_ERROR Unauthorized`) without `realtime.messages` policy — confirms private channels are enforced and required for rooms. Full write-up: `MULTIPLAYER_TECHNICAL_ARCHITECTURE.md` §6.
+
+**Phase 1 — admin/player navigation:**
+
+- `src/components/TopBar.tsx`: menu regrouped — Account group now holds My Profile, Progress, Admin Dashboard (admins only, after `useIsAdmin` resolves; never flashed early); Preferences (sound + theme segmented); References (3 learn links). No new reducer actions — existing `openAdmin`/`exitToLobby` reused.
+- `src/components/admin/AdminDashboard.tsx`: explicit "Back to Pekok" button (`.admin-back`, matches existing admin sub-screens) dispatching `exitToLobby` → lobby. TopBar back arrow retained.
+- Security unchanged: `useIsAdmin` is UI hint only; `admin-api` re-verifies JWT + `admin_users` per request; no sign-out/role change/reload on navigation (same SPA screen switch).
+
+**Phase 2 — My Profile + menu UX:**
+
+- `src/components/AccountScreen.tsx`: rebuilt as "My Profile" — avatar/initials, display name, email, provider + join date, per-user sync status (syncing/pending/error/synced + last-sync time), session/streak summary, sign-in/out, admin shortcut (admins), back to lobby. Reuses existing auth functions; no new backend, no profile editing (deferred per C14).
+- `src/game/syncStatus.ts` (new, pure): `SyncStatus` type + per-user `pekok-sync-meta:<uid>` localStorage helpers (last successful sync timestamp only — no secrets).
+- `app/components/GameApp.tsx`: `runSyncTracked` wraps `runSync` to track sync state and persist last-sync time; passed to AccountScreen for signed-in users only.
+- `ProgressScreen.tsx`: Account card renamed "My Profile"; hint updated for cloud sync.
+- `app/globals.css`: grouped menu styles (`.topbar__menu-group`), scrollable/clamped menu panel, avatar styles; `.admin-back` reuse.
+
+**Tests:**
+
+- New `tests/menu.spec.ts` (6 tests): guest menu structure/no-admin, guest My Profile, theme switch, normal-user profile identity/no-admin, admin menu→dashboard→Back to Pekok→reload persistence, admin retains full player access. Supabase REST/functions mocked (same pattern as `auth.spec.ts`).
+- `tests/history.spec.ts`: updated Account→My Profile selector.
+
+**Verification:** `npm run verify` PASS (lint + typecheck + 156 unit tests) · `npm run build` PASS (static export, 13 routes) · `npx playwright test --project=chromium --workers=2` **61/61 PASS**.
+
+**Not done / deferred:** production deploy + live-admin browser check; multiplayer implementation (Phases 3+); manual sync-retry button (C15 resolved as status-line only); `user_profiles` table (C14 deferred — no editing approved).
+
+---
+
+## Task: Multiplayer v1 — rooms, competitive speedrun, guests, history — COMPLETE (local, pending deploy)
+
+**Scope:** Phases B–I of the multiplayer roadmap per `MULTIPLAYER_*` docs and resolved decisions C2–C15. Competitive speedrun only; private Supabase Realtime channels; anonymous-auth guests.
+
+**Backend (live on prod `wreywwcwmdqnyisnqnos`):**
+
+- Migration `drizzle/migrations/0004_multiplayer_and_profiles.sql` applied: `multiplayer_rooms`, `multiplayer_room_players`, `multiplayer_matches`, `multiplayer_match_players`, `multiplayer_match_answers`, `multiplayer_rate_limits`, `user_profiles` (owner RLS); `realtime.messages` membership policies; `game_sessions.game_mode` CHECK widened with `'multiplayer'`.
+- `supabase/functions/rooms-api/` deployed: create/preview/join/room_state/leave/set_ready/heartbeat/update_settings/start_match/submit_answer/finish_match/match_state/end_match. Passcode hashing+lockout, DB-backed rate limits, sequential-answer enforcement, auto-finalize + rank, solo `game_sessions` rows for non-anonymous players, host force-end. Display names: explicit → `user_profiles` → auth metadata → `Guest-xxxx`.
+- `admin-api` GAME_MODES allowlist extended with `multiplayer` (redeployed).
+- Anonymous sign-ins enabled and verified (`signInAnonymously` returns `is_anonymous=true`, 30/hr/IP limit).
+
+**Client:**
+
+- `src/game/mpQuestions.ts`: deterministic seeded question sets — FNV-1a + mulberry32 PRNG injected into `buildQuestions(random)`; `src/data/decks.ts` question builders (`kanaQuestion`, `kanjiQuestion`, `kanjiListeningQuestion`) now accept an optional `random` (default `Math.random`, backwards compatible) so options/distractors are deterministic too.
+- `src/game/mpSession.ts`: guest identity via dedicated anon-auth Supabase client (isolated storage key `pekok-mp-auth`); signed-in users reuse the main client.
+- `src/game/mpApi.ts`: typed rooms-api client + normalizers.
+- `src/components/multiplayer/MultiplayerScreen.tsx`: home/create/join (code + `?room=` invite links + preview)/lobby (ready, members, invite copy/share)/match (shared questions, live standings via broadcast + 10s `room_state` poll, finished-waiting state)/results. Private channel per room (`private: true`), broadcast events lobby/match_start/standings/match_end; reconnect via stored room + `room_state` resume; mastery/seen credit via `onMpAnswers` → `handleMpAnswers` in GameApp.
+- New `Screen` value `"multiplayer"`, TopBar menu item (Swords icon), Escape/back handling, `.mp-*` styles + `.btn-ghost` in globals.css.
+- `AccountScreen`: multiplayer display-name editor (`user_profiles` upsert, owner RLS) + manual sync Retry button (`onRetrySync` → `runSyncTracked`).
+- History/Admin: `HistoryGameMode`/`GAME_MODES`/`SessionResult`/`MODE_LABELS` extended with `multiplayer`; `SessionDetailScreen` shows match rank; admin filter accepts the mode.
+
+**Verification:** `npm run verify` PASS (lint + typecheck + 163 unit tests incl. new `mpQuestions.test.ts` determinism suite) · `npm run build` PASS · rooms-api live-tested end-to-end earlier (create→join→start→answers→standings, passcode reject, ordering/dedupe) plus guest-name fallback smoke test.
+
+**Deferred/known gaps:** full Chromium E2E for mp flows (needs two-browser orchestration — covered by API-level tests instead); Google OAuth consent verification on prod (F1); reconnect/host-departure edge polish beyond server-side sweep+grace.

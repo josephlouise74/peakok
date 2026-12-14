@@ -29,6 +29,13 @@
       "when": 1797257354811,
       "tag": "0003_admin_constraints_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797268988772,
+      "tag": "0004_multiplayer_and_profiles",
+      "breakpoints": true
     }
   ]
 }

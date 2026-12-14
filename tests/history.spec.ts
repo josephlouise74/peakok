@@ -289,7 +289,7 @@ test.describe("game history — guest", () => {
   test("account screen offers guest mode and Google sign-in", async ({ page }) => {
     await seedHistory(page);
     await openProgress(page);
-    await page.getByRole("button", { name: /Account/ }).click();
+    await page.getByRole("button", { name: /My Profile/ }).click();
     await expect(page.getByRole("heading", { name: "Playing as guest" })).toBeVisible();
     // Supabase env is absent in test builds → graceful unavailable state
     await expect(

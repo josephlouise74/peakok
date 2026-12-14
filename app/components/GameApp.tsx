@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { LobbyScreen } from "../../src/components/LobbyScreen";
 import { DeckScreen } from "../../src/components/DeckScreen";
 import { StudyScreen } from "../../src/components/StudyScreen";
@@ -18,6 +19,10 @@ import { HistoryScreen } from "../../src/components/HistoryScreen";
 import { SessionDetailScreen } from "../../src/components/SessionDetailScreen";
 import { MistakesScreen } from "../../src/components/MistakesScreen";
 import { AccountScreen } from "../../src/components/AccountScreen";
+import {
+  MultiplayerScreen,
+  type MpAnswerRecord,
+} from "../../src/components/multiplayer/MultiplayerScreen";
 import { AuthModal } from "../../src/components/AuthModal";
 import { TopBar } from "../../src/components/TopBar";
 import { AdminDashboard } from "../../src/components/admin/AdminDashboard";
@@ -38,10 +43,12 @@ import { answerFeedback, applyFeedback } from "../../src/game/feedback";
 import {
   appendSession,
   buildRoundSession,
+  loadHistory,
   mergeCloudSessions,
   readHistoryKey,
 } from "../../src/game/history";
 import { runSync } from "../../src/game/historySync";
+import { saveSyncMeta, type SyncStatus } from "../../src/game/syncStatus";
 import { GUEST_HISTORY_KEY, GUEST_SAVE_KEY, getOwnerId, setOwnerId } from "../../src/game/owner";
 import { mergeSaveData } from "../../src/game/saveMerge";
 import { appReducer, initialAppState } from "../../src/game/reducer";
@@ -80,6 +87,11 @@ export function GameApp() {
     loading: authLoading,
   } = useAuthUser();
   const [guestDismissed, setGuestDismissed] = useState(false);
+  const [syncInfo, setSyncInfo] = useState<SyncStatus>({
+    state: "idle",
+    lastSyncAt: null,
+    pending: 0,
+  });
   const authModalOpen = !authLoading && !user && !guestDismissed;
   // UI hint only — the admin-api Edge Function re-verifies on every request
   const isAdmin = useIsAdmin(user, supabaseClient);
@@ -100,6 +112,23 @@ export function GameApp() {
     [],
   );
 
+  // runSync is best-effort and resolves even when the project is paused —
+  // "synced" is only claimed when a completed pass leaves zero pending uploads
+  const runSyncTracked = useCallback(
+    (client: SupabaseClient, uid: string, save?: SaveData) => {
+      setSyncInfo((s) => ({ ...s, state: "syncing" }));
+      return runSync(client, uid, save ?? loadSave(), applySyncedSave(uid))
+        .then(() => {
+          const pending = loadHistory().filter((s) => s.syncedAt === null).length;
+          const lastSyncAt = Date.now();
+          saveSyncMeta(uid, lastSyncAt);
+          setSyncInfo({ state: pending > 0 ? "pending" : "synced", lastSyncAt, pending });
+        })
+        .catch(() => setSyncInfo((s) => ({ ...s, state: "error" })));
+    },
+    [applySyncedSave],
+  );
+
   const scheduleCloudSync = useCallback(() => {
     const { user: u, supabaseClient: client } = authRef.current;
     if (!u || !client || syncing.current) return;
@@ -109,13 +138,11 @@ export function GameApp() {
       // the active account may have changed while the debounce was pending
       if (authRef.current.user?.id !== u.id) return;
       syncing.current = true;
-      void runSync(client, u.id, loadSave(), applySyncedSave(u.id))
-        .catch(() => {})
-        .finally(() => {
-          syncing.current = false;
-        });
+      void runSyncTracked(client, u.id).finally(() => {
+        syncing.current = false;
+      });
     }, 1500);
-  }, [applySyncedSave]);
+  }, [runSyncTracked]);
 
   // auth transitions: guest ↔ account store switch + migration + initial sync
   useEffect(() => {
@@ -132,7 +159,7 @@ export function GameApp() {
         if (previousOwner === uid) {
           // same account returning — resume normal sync
           if (supabaseClient) {
-            void runSync(supabaseClient, uid, loadSave(), applySyncedSave(uid)).catch(() => {});
+            void runSyncTracked(supabaseClient, uid);
           }
         } else {
           // account-scoped stores become the live stores for this uid
@@ -154,7 +181,7 @@ export function GameApp() {
             setSave(mergedSave);
             writeSave(mergedSave);
             if (supabaseClient) {
-              void runSync(supabaseClient, uid, mergedSave, applySyncedSave(uid)).catch(() => {});
+              void runSyncTracked(supabaseClient, uid, mergedSave);
             }
           } else {
             // DIFFERENT account on the same device (Decision G owner guard):
@@ -163,7 +190,7 @@ export function GameApp() {
             const accountSave = loadSave();
             setSave(accountSave);
             if (supabaseClient) {
-              void runSync(supabaseClient, uid, accountSave, applySyncedSave(uid)).catch(() => {});
+              void runSyncTracked(supabaseClient, uid, accountSave);
             }
           }
         }
@@ -178,7 +205,7 @@ export function GameApp() {
       }
     }, 0);
     return () => window.clearTimeout(id);
-  }, [user?.id, authLoading, supabaseClient, applySyncedSave]);
+  }, [user?.id, authLoading, supabaseClient, applySyncedSave, runSyncTracked]);
 
   // retry pending uploads when connectivity returns
   useEffect(() => {
@@ -431,6 +458,59 @@ export function GameApp() {
     });
   }, [state.answers, state.deckId]);
 
+  // multiplayer match answers credit solo seen/mastery progress once per match
+  const handleMpAnswers = useCallback((deckId: string, records: MpAnswerRecord[]) => {
+    const key = deckId as DeckId;
+    setSave((prev) => {
+      const seenCorrect = { ...prev.seenCorrect };
+      const mastery = { ...prev.mastery };
+      const kanjiMastery = { ...prev.kanjiMastery };
+      const kanaMastery = { ...prev.kanaMastery };
+      const vocabMastery = { ...prev.vocabMastery };
+      const seen = [...(seenCorrect[key] ?? [])];
+      let seenChanged = false;
+      for (const record of records) {
+        if (record.isCorrect && !seen.includes(record.itemId)) {
+          seen.push(record.itemId);
+          seenChanged = true;
+        }
+      }
+      if (seenChanged) {
+        seenCorrect[key] = seen;
+        const total = quizTotal(key);
+        mastery[key] = total > 0 ? Math.round((seen.length / total) * 100) : 0;
+      }
+      const now = Date.now();
+      if (key === "kanji-n5") {
+        for (const record of records) {
+          kanjiMastery[record.itemId] = recordKanjiAnswer(
+            kanjiMastery[record.itemId],
+            record.kind ?? "meaning",
+            record.isCorrect,
+            now,
+          );
+        }
+      } else if (key === "vocab-opposites") {
+        for (const record of records) {
+          vocabMastery[record.itemId] = recordKanaAnswer(
+            vocabMastery[record.itemId],
+            record.isCorrect,
+            now,
+          );
+        }
+      } else {
+        for (const record of records) {
+          kanaMastery[record.itemId] = recordKanaAnswer(
+            kanaMastery[record.itemId],
+            record.isCorrect,
+            now,
+          );
+        }
+      }
+      return { ...prev, seenCorrect, mastery, kanjiMastery, kanaMastery, vocabMastery };
+    });
+  }, []);
+
   // round results → bests + lifetime stats, applied once per round
   useEffect(() => {
     if (
@@ -537,13 +617,17 @@ export function GameApp() {
         state.screen === "session" ||
         state.screen === "mistakes" ||
         state.screen === "account" ||
+        state.screen === "multiplayer" ||
         state.screen === "admin" ||
         state.screen === "adminUser" ||
         state.screen === "adminSession"
       ) {
         if (event.key === "Escape") {
           dispatch(
-            state.screen === "progress" || state.screen === "account" || state.screen === "admin"
+            state.screen === "progress" ||
+              state.screen === "account" ||
+              state.screen === "multiplayer" ||
+              state.screen === "admin"
               ? { type: "exitToLobby" }
               : state.screen === "session"
                 ? { type: "navigate", screen: "history" }
@@ -629,6 +713,18 @@ export function GameApp() {
               <SessionDetailScreen state={state} dispatch={dispatch} />
             )}
             {state.screen === "mistakes" && <MistakesScreen state={state} dispatch={dispatch} />}
+            {state.screen === "multiplayer" && (
+              <MultiplayerScreen
+                dispatch={dispatch}
+                auth={{
+                  user,
+                  client: supabaseClient,
+                  configured: authConfigured,
+                  loading: authLoading,
+                }}
+                onMpAnswers={handleMpAnswers}
+              />
+            )}
             {state.screen === "account" && (
               <AccountScreen
                 state={state}
@@ -636,6 +732,12 @@ export function GameApp() {
                 save={save}
                 auth={{ user, configured: authConfigured, loading: authLoading }}
                 isAdmin={isAdmin === true}
+                sync={user ? syncInfo : null}
+                onRetrySync={
+                  user && supabaseClient
+                    ? () => void runSyncTracked(supabaseClient, user.id)
+                    : undefined
+                }
               />
             )}
             {state.screen === "admin" && supabaseClient && isAdmin === true && (

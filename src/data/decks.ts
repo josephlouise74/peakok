@@ -114,17 +114,22 @@ export function isVocabOppositeEntry(entry: DeckEntry): entry is VocabOppositeEn
   return "oppositeId" in entry;
 }
 
-export function kanaQuestion(entry: KanaEntry, pool: readonly KanaEntry[], choiceCount: number): QuizQuestion {
+export function kanaQuestion(
+  entry: KanaEntry,
+  pool: readonly KanaEntry[],
+  choiceCount: number,
+  random: () => number = Math.random,
+): QuizQuestion {
   const others = pool.filter((candidate) => candidate.id !== entry.id);
   // prefer distractors from the same gojuon row, then same script type, then any
   const sameRow = new Set(others.filter((c) => c.row === entry.row).map((c) => c.id));
   const sameType = new Set(others.filter((c) => c.type === entry.type).map((c) => c.id));
   const tier = (c: KanaEntry) => (sameRow.has(c.id) ? 0 : sameType.has(c.id) ? 1 : 2);
-  const distractors = shuffle(others)
+  const distractors = shuffle(others, random)
     .sort((a, b) => tier(a) - tier(b))
     .filter((c, index, arr) => arr.findIndex((x) => x.romaji === c.romaji) === index)
     .slice(0, choiceCount - 1);
-  const options = shuffle([entry.romaji, ...distractors.map((c) => c.romaji)]);
+  const options = shuffle([entry.romaji, ...distractors.map((c) => c.romaji)], random);
   return {
     itemId: entry.id,
     prompt: entry.kana,
@@ -168,20 +173,23 @@ function kanjiMeaningQuestion(
   entry: KanjiN5Entry,
   pool: readonly KanjiN5Entry[],
   choiceCount: number,
+  random: () => number = Math.random,
 ): QuizQuestion {
   const correct = entry.meaning;
   const sameCategory = shuffle(
     pool
       .filter((c) => c.character !== entry.character && c.category === entry.category)
       .map((c) => c.meaning),
+    random,
   );
   const others = shuffle(
     pool
       .filter((c) => c.character !== entry.character && c.category !== entry.category)
       .map((c) => c.meaning),
+    random,
   );
   const distractors = uniqueOptions(correct, [...sameCategory, ...others], choiceCount - 1);
-  const options = shuffle([correct, ...distractors]);
+  const options = shuffle([correct, ...distractors], random);
   return {
     itemId: entry.character,
     prompt: entry.character,
@@ -225,6 +233,7 @@ function kanjiReadingQuestion(
   entry: KanjiN5Entry,
   pool: readonly KanjiN5Entry[],
   choiceCount: number,
+  random: () => number = Math.random,
 ): QuizQuestion {
   const { reading: target, label } = kanjiReadingTarget(entry);
   const correct = target.romaji;
@@ -249,12 +258,12 @@ function kanjiReadingQuestion(
     });
   const distractors = uniqueOptions(
     correct,
-    shuffle(candidates)
+    shuffle(candidates, random)
       .sort((a, b) => readingCandidateTier(a) - readingCandidateTier(b))
       .map((candidate) => candidate.value),
     choiceCount - 1,
   );
-  const options = shuffle([correct, ...distractors]);
+  const options = shuffle([correct, ...distractors], random);
   return {
     itemId: entry.character,
     prompt: entry.character,
@@ -275,10 +284,11 @@ export function kanjiQuestion(
   pool: readonly KanjiN5Entry[],
   kind: QuestionKind,
   choiceCount: number,
+  random: () => number = Math.random,
 ): QuizQuestion {
   return kind === "reading"
-    ? kanjiReadingQuestion(entry, pool, choiceCount)
-    : kanjiMeaningQuestion(entry, pool, choiceCount);
+    ? kanjiReadingQuestion(entry, pool, choiceCount, random)
+    : kanjiMeaningQuestion(entry, pool, choiceCount, random);
 }
 
 function vocabLabel(entry: VocabOppositeEntry): string {
@@ -336,8 +346,9 @@ function kanjiListeningQuestion(
   pool: readonly KanjiN5Entry[],
   kind: QuestionKind,
   choiceCount: number,
+  random: () => number = Math.random,
 ): QuizQuestion {
-  const base = kanjiQuestion(entry, pool, kind, choiceCount);
+  const base = kanjiQuestion(entry, pool, kind, choiceCount, random);
   return {
     ...base,
     prompt: "🔊",
@@ -425,8 +436,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
   if (deckId === "vocab-opposites") {
     const vocabPool = VOCAB_OPPOSITES.filter((entry) => !idSet || idSet.has(entry.id));
     const ordered = vocabWeightedOrder(vocabPool, masteryLevels, random);
-    const count =
-      mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
+    const count = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
     let selected = ordered.slice(0, count);
 
     if (targetCount && idSet && ordered.length > 0 && targetCount > selected.length) {
@@ -451,16 +461,16 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
     let kanaPool = getDeckEntries(deckId, includeDakuten).filter(isKanaEntry);
     if (idSet) kanaPool = kanaPool.filter((entry) => idSet.has(entry.id));
     const shuffled = shuffle(kanaPool, random);
-    const count =
-      mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
-    return shuffled.slice(0, count).map((entry) => kanaQuestion(entry, kanaPool, choiceCount));
+    const count = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
+    return shuffled
+      .slice(0, count)
+      .map((entry) => kanaQuestion(entry, kanaPool, choiceCount, random));
   }
 
   let kanjiPool = [...(getDeckEntries(deckId, includeDakuten) as readonly KanjiN5Entry[])];
   if (idSet) kanjiPool = kanjiPool.filter((entry) => idSet.has(entry.character));
   const ordered = kanjiWeightedOrder(kanjiPool, masteryLevels, random);
-  const count =
-    mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
+  const count = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
   let selected = ordered.slice(0, count);
 
   // restricted pools (custom sets): cycle the weakest-first order until the
@@ -486,22 +496,20 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
     const fallback: QuestionKind =
       questionKind === "reading" || questionKind === "meaning"
         ? questionKind
-        : listenKind ?? "meaning";
+        : (listenKind ?? "meaning");
     return selected.map((entry, index) => {
       const kind: QuestionKind =
         questionKind === "mixed" ? (index % 2 === 0 ? "meaning" : "reading") : fallback;
-      return kanjiListeningQuestion(entry, distractorPool, kind, choiceCount);
+      return kanjiListeningQuestion(entry, distractorPool, kind, choiceCount, random);
     });
   }
 
   const baseKind: QuestionKind =
-    questionKind === "mixed"
-      ? "meaning"
-      : questionKind ?? challenge ?? "meaning";
+    questionKind === "mixed" ? "meaning" : (questionKind ?? challenge ?? "meaning");
 
   return selected.map((entry, index) => {
     const kind: QuestionKind =
       questionKind === "mixed" ? (index % 2 === 0 ? "meaning" : "reading") : baseKind;
-    return kanjiQuestion(entry, distractorPool, kind, choiceCount);
+    return kanjiQuestion(entry, distractorPool, kind, choiceCount, random);
   });
 }

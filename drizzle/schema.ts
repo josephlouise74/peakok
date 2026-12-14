@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -124,4 +125,138 @@ export const userProgress = pgTable("user_progress", {
   revision: integer("revision").notNull().default(1),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   clientUpdatedAt: timestamp("client_updated_at", { withTimezone: true }),
+});
+
+/**
+ * App-level profile (display name). Owner-scoped via RLS; Google metadata is
+ * never written here. See docs/MULTIPLAYER_DATA_MODEL_AND_SECURITY.md.
+ */
+export const userProfiles = pgTable("user_profiles", {
+  userId: uuid("user_id").primaryKey(),
+  displayName: text("display_name").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Multiplayer rooms — service-role only (rooms-api Edge Function). No client
+ * RLS policies by design; passcode stored hashed only.
+ */
+export const multiplayerRooms = pgTable(
+  "multiplayer_rooms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    passcodeHash: text("passcode_hash"),
+    passcodeSalt: text("passcode_salt"),
+    hostUserId: uuid("host_user_id").notNull(),
+    status: text("status").notNull().default("waiting"),
+    settings: jsonb("settings").notNull().default({}),
+    seed: text("seed"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    failedPasscodeAttempts: integer("failed_passcode_attempts").notNull().default(0),
+    passcodeLockedUntil: timestamp("passcode_locked_until", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("multiplayer_rooms_code_uq").on(t.code),
+    index("multiplayer_rooms_status_expires_idx").on(t.status, t.expiresAt),
+  ],
+);
+
+export const multiplayerRoomPlayers = pgTable(
+  "multiplayer_room_players",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roomId: uuid("room_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    displayName: text("display_name").notNull(),
+    role: text("role").notNull().default("member"),
+    status: text("status").notNull().default("joined"),
+    isReady: boolean("is_ready").notNull().default(false),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("multiplayer_room_players_room_user_uq").on(t.roomId, t.userId),
+    index("multiplayer_room_players_room_idx").on(t.roomId),
+    index("multiplayer_room_players_user_idx").on(t.userId),
+  ],
+);
+
+export const multiplayerMatches = pgTable(
+  "multiplayer_matches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roomId: uuid("room_id").notNull(),
+    matchIndex: integer("match_index").notNull().default(1),
+    seed: text("seed").notNull(),
+    status: text("status").notNull().default("in_progress"),
+    settingsSnapshot: jsonb("settings_snapshot").notNull().default({}),
+    questionCount: integer("question_count").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("multiplayer_matches_room_index_uq").on(t.roomId, t.matchIndex),
+    index("multiplayer_matches_room_idx").on(t.roomId),
+  ],
+);
+
+export const multiplayerMatchPlayers = pgTable(
+  "multiplayer_match_players",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    matchId: uuid("match_id").notNull(),
+    roomPlayerId: uuid("room_player_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    displayName: text("display_name").notNull(),
+    score: integer("score").notNull().default(0),
+    correctCount: integer("correct_count").notNull().default(0),
+    answeredCount: integer("answered_count").notNull().default(0),
+    durationMs: integer("duration_ms"),
+    rank: integer("rank"),
+    status: text("status").notNull().default("active"),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("multiplayer_match_players_match_player_uq").on(t.matchId, t.roomPlayerId),
+    index("multiplayer_match_players_match_idx").on(t.matchId),
+    index("multiplayer_match_players_user_idx").on(t.userId),
+  ],
+);
+
+export const multiplayerMatchAnswers = pgTable(
+  "multiplayer_match_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    matchId: uuid("match_id").notNull(),
+    matchPlayerId: uuid("match_player_id").notNull(),
+    questionIndex: integer("question_index").notNull(),
+    optionIndex: integer("option_index"),
+    isCorrect: boolean("is_correct").notNull(),
+    responseMs: integer("response_ms").notNull(),
+    points: integer("points").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("multiplayer_match_answers_dedupe_uq").on(
+      t.matchId,
+      t.matchPlayerId,
+      t.questionIndex,
+    ),
+    index("multiplayer_match_answers_match_idx").on(t.matchId),
+  ],
+);
+
+/** Fixed-window rate-limit counters for rooms-api (service role only). */
+export const multiplayerRateLimits = pgTable("multiplayer_rate_limits", {
+  bucket: text("bucket").primaryKey(),
+  windowStartedAt: timestamp("window_started_at", { withTimezone: true }).notNull(),
+  count: integer("count").notNull().default(0),
 });

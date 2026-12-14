@@ -11,7 +11,9 @@ import {
   Monitor,
   Moon,
   ShieldCheck,
+  Swords,
   Sun,
+  UserRound,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -163,49 +165,94 @@ function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
         <Ellipsis size={20} aria-hidden="true" />
       </button>
       {open && (
-        <div className="topbar__menu-panel" role="menu" aria-label="Settings">
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={state.soundOn}
-            className="topbar__menu-item"
-            onClick={() => dispatch({ type: "toggleSound" })}
-          >
-            {state.soundOn ? (
-              <Volume2 size={18} aria-hidden="true" />
-            ) : (
-              <VolumeX size={18} aria-hidden="true" />
-            )}
-            <span>Sound {state.soundOn ? "on" : "off"}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="topbar__menu-item"
-            onClick={() => {
-              setOpen(false);
-              dispatch({ type: "navigate", screen: "progress" });
-            }}
-          >
-            <BarChart3 size={18} aria-hidden="true" />
-            <span>Progress</span>
-          </button>
-          {isAdmin && (
+        <div className="topbar__menu-panel" role="menu" aria-label="Menu">
+          <div className="topbar__menu-group" role="group" aria-label="Account">
+            <span className="topbar__menu-label">Account</span>
             <button
               type="button"
               role="menuitem"
               className="topbar__menu-item"
               onClick={() => {
                 setOpen(false);
-                dispatch({ type: "openAdmin" });
+                dispatch({ type: "navigate", screen: "account" });
               }}
             >
-              <ShieldCheck size={18} aria-hidden="true" />
-              <span>Admin</span>
+              <UserRound size={18} aria-hidden="true" />
+              <span>My Profile</span>
             </button>
-          )}
+            <button
+              type="button"
+              role="menuitem"
+              className="topbar__menu-item"
+              onClick={() => {
+                setOpen(false);
+                dispatch({ type: "navigate", screen: "progress" });
+              }}
+            >
+              <BarChart3 size={18} aria-hidden="true" />
+              <span>Progress</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="topbar__menu-item"
+              onClick={() => {
+                setOpen(false);
+                dispatch({ type: "navigate", screen: "multiplayer" });
+              }}
+            >
+              <Swords size={18} aria-hidden="true" />
+              <span>Multiplayer</span>
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                role="menuitem"
+                className="topbar__menu-item"
+                onClick={() => {
+                  setOpen(false);
+                  dispatch({ type: "openAdmin" });
+                }}
+              >
+                <ShieldCheck size={18} aria-hidden="true" />
+                <span>Admin Dashboard</span>
+              </button>
+            )}
+          </div>
           <div className="topbar__menu-sep" role="separator" />
-          <div className="topbar__menu-links" role="group" aria-label="References">
+          <div className="topbar__menu-group" role="group" aria-label="Preferences">
+            <span className="topbar__menu-label">Preferences</span>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={state.soundOn}
+              className="topbar__menu-item"
+              onClick={() => dispatch({ type: "toggleSound" })}
+            >
+              {state.soundOn ? (
+                <Volume2 size={18} aria-hidden="true" />
+              ) : (
+                <VolumeX size={18} aria-hidden="true" />
+              )}
+              <span>Sound {state.soundOn ? "on" : "off"}</span>
+            </button>
+            <div className="topbar__menu-themes" role="group" aria-label="Theme">
+              {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`topbar__menu-theme${state.theme === value ? "is-active" : ""}`}
+                  aria-pressed={state.theme === value}
+                  onClick={() => dispatch({ type: "setTheme", theme: value })}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="topbar__menu-sep" role="separator" />
+          <div className="topbar__menu-group" role="group" aria-label="References">
             <span className="topbar__menu-label">References</span>
             <Link
               href="/learn/hiragana"
@@ -231,20 +278,6 @@ function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
             >
               JLPT N5 kanji list
             </Link>
-          </div>
-          <div className="topbar__menu-themes" role="group" aria-label="Theme">
-            {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-              <button
-                key={value}
-                type="button"
-                className={`topbar__menu-theme${state.theme === value ? "is-active" : ""}`}
-                aria-pressed={state.theme === value}
-                onClick={() => dispatch({ type: "setTheme", theme: value })}
-              >
-                <Icon size={16} aria-hidden="true" />
-                {label}
-              </button>
-            ))}
           </div>
         </div>
       )}
