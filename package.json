@@ -53,7 +53,7 @@
     "serve": "^14.2.8",
     "shadcn": "^4.23.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5",
+    "typescript": "^7",
     "vitest": "^5.1.2"
   }
 }
