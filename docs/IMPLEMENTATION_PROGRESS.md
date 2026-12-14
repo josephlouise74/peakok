@@ -331,3 +331,24 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 **Security notes:** service-role key exists only inside the Edge Function; admin tables have RLS enabled with no authenticated-user policies (service role bypasses RLS; `useIsAdmin` reads `admin_users` via the user's own JWT — allowed by a narrow SELECT policy for the owner row). `client_secret_*.json` added to `.gitignore` — never commit OAuth secrets.
 
 **Pending/manual:** live admin UI check requires signing in as the seeded admin (`josephlouisedeleon22@gmail.com`) in a real browser; non-admin users get the "Administrator access is required" gate.
+
+---
+
+## Task: Production auth repair + Survival UI contrast fix — COMPLETE (pending live OAuth acceptance)
+
+**Root cause (auth):** production build `dpl_CNx1sxYaRBSiXgrH4ayPnc4UqsR4` predated the Vercel `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` / `NEXT_PUBLIC_SITE_URL` env vars → `isSupabaseConfigured()` false → modal showed the truthful unavailable state. Fix = redeploy after env vars exist (env vars verified set for Production via Vercel MCP).
+
+**Root cause (Survival UI):** `.survival-setup__start` / `.flashcard-setup__start` overrode `.btn-primary`'s accent background with `var(--background)` (same specificity, later in file) → invisible label; plus `.btn-primary` white-on-`#f97316` ≈ 2.8:1 and `.segmented__btn.is-active` `--accent` text failing WCAG AA in light theme.
+
+**Changes:**
+
+- `app/globals.css`: removed the two background overrides; new `--accent-button` token (light `#c2410c`, dark `#fb923c`) applied to `.btn-primary`, `.admin-tab.is-active`, `.custom-tile__check`; `.segmented__btn.is-active` now uses `--accent-text`; disabled opacity `0.45 → 0.6`.
+- `tests/survival-ui.spec.ts`: 5 chromium tests asserting computed-style ≥4.5:1 contrast on setup CTAs and all segmented buttons, `--accent-text` on active state, viewport containment, mobile 390px.
+- `.env.local` (gitignored): `NEXT_PUBLIC_SITE_URL` set to `http://localhost:3000` for local builds — production value stays in Vercel env.
+- `docs/PRODUCTION_AUTH_AND_SURVIVAL_UI_REVIEW.md` created; `AUTH_FLOW_REVIEW.md` §10 appended.
+
+**Admin:** no changes needed — `admin_users` seed for `6cc30ee3-7dff-410d-8274-83831177a722` verified in prod DB (role=admin, email verified, provider=google); a REAL Google sign-in as that account completed during this task and the Admin dashboard loaded live data (2 users, 8 sessions, user profile tabs) on a local build with prod env vars.
+
+**Verification:** `npm run verify` PASS · `npm run build` PASS · `npx playwright test --project=chromium --workers=2` **55/55 PASS** · MCP Playwright pass: configured auth modal, dark-mode survival computed styles, real-admin dashboard.
+
+**Pending:** production redeploy (push to main) then confirm the live modal shows Google Sign-In; real sign-in on the production URL itself.

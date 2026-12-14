@@ -149,3 +149,15 @@
 
 Not verified live: dashboard settings above must be confirmed in Supabase;
 E2E continues to use mocked endpoints.
+
+---
+
+## 10. Production outage follow-up (2026-12-14)
+
+The production modal showed "Sign-in is unavailable in this build" because the
+deployed build predated the `NEXT_PUBLIC_SUPABASE_*` / `NEXT_PUBLIC_SITE_URL`
+Vercel env vars — `NEXT_PUBLIC_*` values are inlined at build time, so env
+changes require a redeploy. Env vars are now set for Production (publishable
+key also covers Preview; URL/SITE_URL are Production-only). See
+`PRODUCTION_AUTH_AND_SURVIVAL_UI_REVIEW.md` for the full write-up, the
+Survival button CSS fixes, and remaining live-acceptance steps.

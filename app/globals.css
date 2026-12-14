@@ -14,6 +14,9 @@
   --accent: #f97316;
   --accent-foreground: #ffffff;
   --accent-text: #c2410c;
+  /* Filled accent surfaces that carry accent-foreground text need a deeper
+     orange than --accent to reach WCAG AA (white on #f97316 ≈ 2.8:1). */
+  --accent-button: #c2410c;
   --quiz-highlight: #ffd500;
   --success: #15803d;
   --success-foreground: #ffffff;
@@ -43,6 +46,7 @@
   --accent: #fb923c;
   --accent-foreground: #1c1917;
   --accent-text: #fdba74;
+  --accent-button: #fb923c;
   --quiz-highlight: #ffd500;
   --success: #86efac;
   --success-foreground: #1c1917;
@@ -235,8 +239,8 @@ h2 {
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-button);
+  border-color: var(--accent-button);
   color: var(--accent-foreground);
 }
 
@@ -737,7 +741,9 @@ h2 {
 .segmented__btn.is-active {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--accent);
+  /* --accent-text is the AA-safe accent for text on surface; --accent alone
+     fails 4.5:1 for small labels in the light theme */
+  color: var(--accent-text);
 }
 
 .mode-grid {
@@ -2149,7 +2155,8 @@ h2 {
   bottom: 0;
   z-index: 20;
   padding: 0.5rem 0 max(0.5rem, env(safe-area-inset-bottom));
-  background: var(--background);
+  /* no background override — .btn-primary's accent background must win or the
+     label becomes accent-foreground text on the page background (invisible) */
 }
 
 /* ---------- game extras: timer + ramp ---------- */
@@ -2357,7 +2364,7 @@ h2 {
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--accent-button);
   color: var(--accent-foreground);
   pointer-events: none;
 }
@@ -2422,7 +2429,7 @@ h2 {
 }
 
 .segmented__btn:disabled {
-  opacity: 0.45;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -2445,8 +2452,8 @@ h2 {
   justify-content: center;
   margin-top: 0.5rem;
   padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom));
-  background: var(--background);
   border-top: 1px solid var(--border);
+  /* no background override — same .btn-primary contrast bug as survival-setup__start */
 }
 
 .flashcard-setup__set {
@@ -2761,7 +2768,7 @@ h2 {
 }
 
 .flashcard-actions button:disabled {
-  opacity: 0.45;
+  opacity: 0.6;
   cursor: default;
 }
 
@@ -3535,7 +3542,9 @@ h2 {
   border: 1px solid var(--border);
   border-radius: 1.25rem;
   background: var(--surface);
-  box-shadow: var(--shadow), 0 24px 64px rgb(0 0 0 / 0.35);
+  box-shadow:
+    var(--shadow),
+    0 24px 64px rgb(0 0 0 / 0.35);
   color: var(--foreground);
 }
 
@@ -3666,8 +3675,8 @@ h2 {
 }
 
 .admin-tab.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-button);
+  border-color: var(--accent-button);
   color: var(--accent-foreground);
 }
 
