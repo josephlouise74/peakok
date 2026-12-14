@@ -1,6 +1,6 @@
 "use client";
 
-import { Layers } from "lucide-react";
+import { BarChart3, Layers } from "lucide-react";
 import { DECKS, getDeckEntries } from "../data/decks";
 import type { AppAction, AppState, DeckId, SaveData } from "../types";
 
@@ -35,8 +35,8 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
         <p className="eyebrow">Pekok Nihongo</p>
         <h1>Learn Japanese, one deck at a time</h1>
         <p className="lede">
-          Study hiragana, katakana, and JLPT N5 kanji — then test yourself in
-          speedrun and survival modes.
+          Study hiragana, katakana, and JLPT N5 kanji — then test yourself in speedrun and survival
+          modes.
         </p>
       </section>
 
@@ -58,18 +58,26 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
               <span className="deck-card__name">{deck.name}</span>
               <span className="deck-card__meta">
                 {deck.count} {deck.id === "vocab-opposites" ? "words" : "characters"}
-                {deck.id === "kanji-n5" ? " · JLPT N5" : deck.id === "vocab-opposites" ? " · Antonyms" : ""}
+                {deck.id === "kanji-n5"
+                  ? " · JLPT N5"
+                  : deck.id === "vocab-opposites"
+                    ? " · Antonyms"
+                    : ""}
               </span>
               <span className="mastery">
                 <span className="mastery__label">Mastery {mastery}%</span>
-                <span className="mastery__bar" role="progressbar" aria-valuenow={mastery} aria-valuemin={0} aria-valuemax={100}>
+                <span
+                  className="mastery__bar"
+                  role="progressbar"
+                  aria-valuenow={mastery}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
                   <span className="mastery__fill" style={{ width: `${mastery}%` }} />
                 </span>
               </span>
               {best > 0 && (
-                <span className="deck-card__best">
-                  Best {best.toLocaleString()} pts
-                </span>
+                <span className="deck-card__best">Best {best.toLocaleString()} pts</span>
               )}
             </button>
           );
@@ -81,16 +89,30 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
         className="mode-card tactile lobby-flashcards"
         onClick={() => dispatch({ type: "openFlashcardSetup", from: "lobby" })}
       >
-        <span className="mode-card__icon"><Layers size={22} aria-hidden="true" /></span>
+        <span className="mode-card__icon">
+          <Layers size={22} aria-hidden="true" />
+        </span>
         <span className="mode-card__name">Flashcards</span>
         <span className="mode-card__desc">
           Flip, swipe, and grade yourself — mixed decks, type-to-check challenge.
         </span>
       </button>
 
+      <button
+        type="button"
+        className="mode-card tactile lobby-progress"
+        onClick={() => dispatch({ type: "navigate", screen: "progress" })}
+      >
+        <span className="mode-card__icon">
+          <BarChart3 size={22} aria-hidden="true" />
+        </span>
+        <span className="mode-card__name">Progress</span>
+        <span className="mode-card__desc">Session history, streaks, and mistakes to review.</span>
+      </button>
+
       <p className="lobby-hint">
-        {MODE_LABELS.speedrun} — answer as many as you can. {MODE_LABELS.survival} —
-        3 hearts, combos multiply your score.
+        {MODE_LABELS.speedrun} — answer as many as you can. {MODE_LABELS.survival} — 3 hearts,
+        combos multiply your score.
       </p>
     </main>
   );

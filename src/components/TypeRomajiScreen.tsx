@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { Check, ChevronLeft, ChevronRight, Flag, GraduationCap, PartyPopper, Pause, Play } from "lucide-react";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Flag,
+  Grid3x3,
+  PartyPopper,
+  Pause,
+  Play,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { Confetti } from "./Confetti";
 import { buildTyperPool } from "../data/typer";
 import { getDeck } from "../data/decks";
@@ -17,6 +29,7 @@ import {
   TYPE_ROMAJI_COLUMNS,
   TYPE_ROMAJI_COMPACT_COLUMNS,
 } from "../game/logic";
+import { buildTyperSession, type GameSessionRecord } from "../game/history";
 import type { AppAction, DeckId, TypeRomajiEntry } from "../types";
 
 const COMPACT_QUERY = "(max-width: 639.98px)";
@@ -72,7 +85,8 @@ function typerReducer(state: TyperState, action: TyperAction): TyperState {
     case "answer": {
       if (state.status !== "playing") return state;
       const entry = state.order[state.currentIndex];
-      if (!entry || state.answers[entry.id] || !isAcceptedRomajiAnswer(entry, action.value)) return state;
+      if (!entry || state.answers[entry.id] || !isAcceptedRomajiAnswer(entry, action.value))
+        return state;
       const answers = { ...state.answers, [entry.id]: entry.canonical };
       const nextIndex = nextUnansweredIndex(state.order, answers, state.currentIndex, 1);
       if (nextIndex === null) return { ...state, answers, status: "ended", endReason: "completed" };
@@ -141,9 +155,16 @@ interface TypeRomajiScreenProps {
   deckId: DeckId | null;
   includeDakuten: boolean;
   dispatch: (action: AppAction) => void;
+  /** called once per finished/abandoned typer attempt for game history */
+  onSession?: (record: GameSessionRecord) => void;
 }
 
-export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomajiScreenProps) {
+export function TypeRomajiScreen({
+  deckId,
+  includeDakuten,
+  dispatch,
+  onSession,
+}: TypeRomajiScreenProps) {
   const pool = useMemo(
     () => (deckId ? buildTyperPool(deckId, includeDakuten) : []),
     [deckId, includeDakuten],
@@ -152,18 +173,28 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
   const glyphLabel = deckId === "kanji-n5" ? "Kanji" : deckId ? getDeck(deckId).name : "Kana";
   const isKanjiDeck = deckId === "kanji-n5";
 
-  const [state, typerDispatch] = useReducer(
-    typerReducer,
-    null,
-    () => freshState("idle", pool, totalSeconds),
+  const [state, typerDispatch] = useReducer(typerReducer, null, () =>
+    freshState("idle", pool, totalSeconds),
   );
   const [input, setInput] = useState("");
-  const [learnOpen, setLearnOpen] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
-  const screenRef = useRef<HTMLElement>(null);
+
+  // game-history instrumentation: one record per attempt. A new attempt is
+  // detected by a fresh `order` array (freshState shuffles on every start).
+  const sessionRef = useRef<{ startedAt: number | null; ended: boolean }>({
+    startedAt: null,
+    ended: false,
+  });
+  const orderRef = useRef(state.order);
+  const latestRef = useRef(state);
+  const onSessionRef = useRef(onSession);
+  useEffect(() => {
+    latestRef.current = state;
+    onSessionRef.current = onSession;
+  });
   const isCompact = useSyncExternalStore(
     subscribeMedia(COMPACT_QUERY),
     mediaSnapshot(COMPACT_QUERY),
@@ -181,37 +212,33 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
   const poolEmpty = state.pool.length === 0;
   const keyboardCompact = isCompact && keyboardInset > 150;
 
-  // keep the romaji input focused while a round is live (auto-advance, resume)
+  // keep the romaji input focused while a round is live (auto-advance,
+  // resume, closing the character table)
   useEffect(() => {
-    if (state.status === "playing") {
+    if (state.status === "playing" && !tableOpen) {
       inputRef.current?.focus({ preventScroll: true });
     }
-  }, [state.status, state.currentIndex]);
+  }, [state.status, state.currentIndex, tableOpen]);
 
-  // keep the highlighted row visible as the current answer changes
+  // keep the highlighted row visible inside the table dialog
   useEffect(() => {
-    if (!showGameControls || !gridRef.current) return;
-    const row = gridRef.current.querySelector<HTMLElement>(`[data-row-index="${state.currentIndex}"]`);
+    if (!showGameControls || !tableOpen || !gridRef.current) return;
+    const row = gridRef.current.querySelector<HTMLElement>(
+      `[data-row-index="${state.currentIndex}"]`,
+    );
     if (!row) return;
     const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
     row.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
-  }, [state.currentIndex, showGameControls]);
-
-  // publish the sticky bar's bottom edge so rows can scroll just beneath it
-  useEffect(() => {
-    const bar = barRef.current;
-    const screen = screenRef.current;
-    if (!bar || !screen || !showGameControls) return;
-    const stickyTop = parseFloat(getComputedStyle(bar).top) || 0;
-    screen.style.setProperty("--typer-bar-offset", `${stickyTop + bar.offsetHeight + 8}px`);
-  }, [keyboardInset, isCompact, showGameControls, state.status]);
+  }, [state.currentIndex, showGameControls, tableOpen]);
 
   // collapsing answered rows shifts content above the current row; re-align
   // once the collapse transition has finished so it never slides under the bar
   useEffect(() => {
     if (!showGameControls) return;
     const id = window.setTimeout(() => {
-      const row = gridRef.current?.querySelector<HTMLElement>(`[data-row-index="${state.currentIndex}"]`);
+      const row = gridRef.current?.querySelector<HTMLElement>(
+        `[data-row-index="${state.currentIndex}"]`,
+      );
       row?.scrollIntoView({ block: "start", behavior: "auto" });
     }, 260);
     return () => window.clearTimeout(id);
@@ -223,6 +250,84 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
     const id = window.setInterval(() => typerDispatch({ type: "tick" }), 1000);
     return () => window.clearInterval(id);
   }, [state.status]);
+
+  // record a session when an attempt ends (completed / timedOut / gaveUp)
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (state.status === "playing") {
+      if (orderRef.current !== state.order || session.startedAt === null || session.ended) {
+        orderRef.current = state.order;
+        session.startedAt = Date.now();
+        session.ended = false;
+      }
+      return;
+    }
+    if (
+      state.status === "ended" &&
+      !session.ended &&
+      session.startedAt !== null &&
+      deckId &&
+      onSessionRef.current
+    ) {
+      session.ended = true;
+      const endReason =
+        state.endReason === "completed"
+          ? "completed"
+          : state.endReason === "timedOut"
+            ? "timed_out"
+            : "gave_up";
+      onSessionRef.current(
+        buildTyperSession({
+          deckId,
+          includeDakuten,
+          startedAt: session.startedAt,
+          endedAt: Date.now(),
+          status: "completed",
+          endReason,
+          totalSeconds,
+          order: state.order,
+          answers: state.answers,
+        }),
+      );
+    }
+  }, [
+    state.status,
+    state.endReason,
+    state.order,
+    state.answers,
+    deckId,
+    includeDakuten,
+    totalSeconds,
+  ]);
+
+  // leaving mid-attempt (Esc, deck switch) records an abandoned session
+  useEffect(() => {
+    const session = sessionRef.current;
+    return () => {
+      const latest = latestRef.current;
+      if (
+        (latest.status === "playing" || latest.status === "paused") &&
+        session.startedAt !== null &&
+        !session.ended &&
+        deckId &&
+        onSessionRef.current
+      ) {
+        onSessionRef.current(
+          buildTyperSession({
+            deckId,
+            includeDakuten,
+            startedAt: session.startedAt,
+            endedAt: Date.now(),
+            status: "abandoned",
+            endReason: "explicit_exit",
+            totalSeconds,
+            order: latest.order,
+            answers: latest.answers,
+          }),
+        );
+      }
+    };
+  }, [deckId, includeDakuten, totalSeconds]);
 
   // track the on-screen keyboard so the sticky bar clears it
   useEffect(() => {
@@ -241,15 +346,12 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
     };
   }, []);
 
-  // Esc steps back to the deck screen (closing the learn chart first);
-  // R restarts, but never while the romaji input has focus
+  // Esc closes the table first (Base UI dialog), then steps back to the
+  // deck screen; R restarts, but never while typing or the table is open
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (tableOpen) return;
       if (event.key === "Escape") {
-        if (learnOpen) {
-          setLearnOpen(false);
-          return;
-        }
         dispatch({ type: "navigate", screen: "deck" });
         return;
       }
@@ -258,15 +360,17 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (state.status === "idle" || poolEmpty) return;
       setInput("");
+      setTableOpen(false);
       typerDispatch({ type: "start" });
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, learnOpen, state.status, poolEmpty]);
+  }, [dispatch, tableOpen, state.status, poolEmpty]);
 
   function startGame() {
     if (poolEmpty) return;
     setInput("");
+    setTableOpen(false);
     typerDispatch({ type: "start" });
   }
 
@@ -287,6 +391,7 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
 
   function handleSelect(index: number) {
     setInput("");
+    setTableOpen(false);
     typerDispatch({ type: "select", index });
     inputRef.current?.focus({ preventScroll: true });
   }
@@ -295,14 +400,75 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
   const columns = columnsForOrder(rows, columnCount);
 
   return (
-    <main ref={screenRef} className="screen typer-screen" style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}>
+    <main className="screen typer-screen"
+      style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
+    >
       {showGameControls ? (
-        <div ref={barRef} className={keyboardCompact ? "typer-bar typer-bar--kbd" : "typer-bar"}>
-          <div className="typer-prompt">
-            <span className="font-kana">{currentEntry ? `${currentEntry.glyph}:` : ""}</span>
-            {currentEntry?.hint ? <span className="typer-prompt__hint">{currentEntry.hint}</span> : null}
+        <>
+          <div className="typer-hud">
+            <div className="typer-stat">
+              <span>Score</span>
+              <strong>
+                {score}/{total}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="typer-icon-btn tactile"
+              aria-label={isPaused ? "Resume" : "Pause"}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (isPaused) setTableOpen(false);
+                typerDispatch({ type: isPaused ? "resume" : "pause" });
+              }}
+            >
+              {isPaused ? (
+                <Play size={18} aria-hidden="true" />
+              ) : (
+                <Pause size={18} aria-hidden="true" />
+              )}
+            </button>
+            <div className="typer-stat">
+              <span>Time</span>
+              <strong>{formatClock(state.secondsLeft)}</strong>
+            </div>
+            <button
+              type="button"
+              className={keyboardCompact ? "typer-icon-btn tactile" : "typer-give-up"}
+              aria-label={keyboardCompact ? "Give Up" : undefined}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setInput("");
+                typerDispatch({ type: "giveUp" });
+              }}
+            >
+              {keyboardCompact ? <Flag size={18} aria-hidden="true" /> : "Give Up"}
+            </button>
+            <button
+              type="button"
+              className="typer-table-btn tactile"
+              aria-expanded={tableOpen}
+              onClick={() => setTableOpen(true)}
+            >
+              <Grid3x3 size={16} aria-hidden="true" />
+              Table
+            </button>
           </div>
-          <div className="typer-bar__nav">
+
+          <section
+            className={`typer-stage${isKanjiDeck ? " typer-stage--kanji" : ""}`}
+            aria-live="polite"
+          >
+            {isPaused && <p className="typer-stage__paused">Paused</p>}
+            <span className="typer-stage__glyph font-kana" lang="ja">
+              {currentEntry?.glyph ?? "・"}
+            </span>
+            <span className="typer-stage__hint">
+              {currentEntry?.hint ?? `${glyphLabel} · type the romaji`}
+            </span>
+          </section>
+
+          <div className="typer-inputbar">
             <button
               type="button"
               className="typer-nav-btn tactile"
@@ -340,38 +506,7 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
               <ChevronRight size={22} aria-hidden="true" />
             </button>
           </div>
-          <div className="typer-bar__stats">
-            <div className="typer-stat">
-              <span>Score</span>
-              <strong>{score}/{total}</strong>
-            </div>
-            <button
-              type="button"
-              className="typer-icon-btn tactile"
-              aria-label={isPaused ? "Resume" : "Pause"}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => typerDispatch({ type: isPaused ? "resume" : "pause" })}
-            >
-              {isPaused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
-            </button>
-            <div className="typer-stat">
-              <span>Timer</span>
-              <strong>{formatClock(state.secondsLeft)}</strong>
-            </div>
-            <button
-              type="button"
-              className={keyboardCompact ? "typer-icon-btn tactile" : "typer-give-up"}
-              aria-label={keyboardCompact ? "Give Up" : undefined}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setInput("");
-                typerDispatch({ type: "giveUp" });
-              }}
-            >
-              {keyboardCompact ? <Flag size={18} aria-hidden="true" /> : "Give Up"}
-            </button>
-          </div>
-        </div>
+        </>
       ) : (
         <div className="typer-idle">
           <div className="typer-idle__actions">
@@ -386,18 +521,19 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
             <button
               type="button"
               className="btn-secondary tactile typer-learn-btn"
-              aria-expanded={learnOpen}
-              onClick={() => setLearnOpen((open) => !open)}
+              onClick={() => setTableOpen(true)}
             >
-              <GraduationCap size={18} aria-hidden="true" />
-              {learnOpen ? "Hide chart" : "Learn"}
+              <Grid3x3 size={18} aria-hidden="true" />
+              Character table
             </button>
           </div>
           {poolEmpty && <p className="typer-empty">No entries available for this deck.</p>}
           <div className="typer-idle__stats">
             <div className="typer-stat typer-stat--big">
               <span>Score</span>
-              <strong>{score}/{total}</strong>
+              <strong>
+                {score}/{total}
+              </strong>
             </div>
             <div className="typer-stat typer-stat--big">
               <span>Timer</span>
@@ -426,90 +562,116 @@ export function TypeRomajiScreen({ deckId, includeDakuten, dispatch }: TypeRomaj
           <span>
             {score}/{total}
           </span>
-          <span>Time used {formatClock(timeUsedSeconds(state.secondsLeft, state.totalSeconds))}</span>
+          <span>
+            Time used {formatClock(timeUsedSeconds(state.secondsLeft, state.totalSeconds))}
+          </span>
+          <button
+            type="button"
+            className="btn-secondary tactile typer-restart"
+            onClick={() => setTableOpen(true)}
+          >
+            <Grid3x3 size={16} aria-hidden="true" /> Review
+          </button>
+          <button
+            type="button"
+            className="btn-secondary tactile typer-restart"
+            disabled={poolEmpty}
+            onClick={startGame}
+          >
+            <RotateCcw size={16} aria-hidden="true" /> Play again
+          </button>
         </div>
       )}
 
       {state.status === "ended" && state.endReason === "completed" && <Confetti />}
 
-      {learnOpen && (
-        <section
-          className={`typer-learn${isKanjiDeck ? " typer-learn--scroll" : ""}`}
-          aria-label={`${glyphLabel} study chart`}
-        >
-          <div className="typer-learn__grid">
-            {state.pool.map((entry) => (
-              <div key={entry.id} className="typer-learn__cell">
-                <span className="typer-learn__kana font-kana" lang="ja">
-                  {entry.glyph}
-                </span>
-                <span className="typer-learn__romaji">
-                  {entry.hint ? entry.canonical : entry.accepted.join(" / ")}
-                </span>
-                {entry.hint ? <span className="typer-learn__hint">{entry.hint}</span> : null}
+      <DialogPrimitive.Root open={tableOpen} onOpenChange={setTableOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Backdrop className="typer-dialog__backdrop" />
+          <DialogPrimitive.Popup className="typer-dialog" aria-modal="true">
+            <div className="typer-dialog__head">
+              <div className="typer-dialog__heading">
+                <DialogPrimitive.Title className="typer-dialog__title">
+                  {glyphLabel} table
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Description className="typer-dialog__desc">
+                  {isPlaying
+                    ? "Tap a row to jump to that character."
+                    : "Reference chart for this deck."}
+                </DialogPrimitive.Description>
               </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <div className="typer-table-wrap" ref={gridRef}>
-        <div className="typer-table" role="group" aria-label={`${glyphLabel} answer grid`}>
-          {columns.map((column, columnIndex) => (
-            <section className="typer-column" key={columnIndex} aria-label={`Column ${columnIndex + 1}`}>
-              <div className="typer-column__header">
-                <span>{glyphLabel}</span>
-                <span>Romaji</span>
-              </div>
-              {column.map(({ entry, index }) => {
-                const answered = Boolean(state.answers[entry.id]);
-                const revealed = state.status === "ended" && !answered;
-                const selectable = state.status === "playing" && !answered;
-                const answerText = answered
-                  ? (state.answers[entry.id] ?? "")
-                  : revealed
-                    ? entry.canonical
-                    : "";
-                const className = [
-                  "typer-row",
-                  selectable && "is-selectable",
-                  entry.id === highlightId && "is-current",
-                  answered && "is-answered",
-                  revealed && "is-revealed",
-                ]
-                  .filter(Boolean)
-                  .join(" ");
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    data-row-index={index}
-                    className={className}
-                    aria-disabled={!selectable}
-                    aria-label={`${entry.glyph}: ${answerText || "unanswered"}`}
-                    tabIndex={selectable ? 0 : -1}
-                    onMouseDown={(event) => {
-                      if (selectable) event.preventDefault();
-                    }}
-                    onClick={() => {
-                      if (selectable) handleSelect(index);
-                    }}
+              <DialogPrimitive.Close
+                className="icon-button"
+                aria-label="Close character table"
+              >
+                <X size={18} aria-hidden="true" />
+              </DialogPrimitive.Close>
+            </div>
+            <div className="typer-table-wrap" ref={gridRef}>
+              <div className="typer-table" role="group" aria-label={`${glyphLabel} answer grid`}>
+                {columns.map((column, columnIndex) => (
+                  <section
+                    className="typer-column"
+                    key={columnIndex}
+                    aria-label={`Column ${columnIndex + 1}`}
                   >
-                    <span className="typer-kana font-kana" lang="ja">
-                      {entry.glyph}
-                      {entry.hint ? <span className="typer-hint">{entry.hint}</span> : null}
-                    </span>
-                    <span className="typer-answer">
-                      {answered && <Check size={12} aria-hidden="true" />}
-                      {answerText}
-                    </span>
-                  </button>
-                );
-              })}
-            </section>
-          ))}
-        </div>
-      </div>
+                    <div className="typer-column__header">
+                      <span>{glyphLabel}</span>
+                      <span>Romaji</span>
+                    </div>
+                    {column.map(({ entry, index }) => {
+                      const answered = Boolean(state.answers[entry.id]);
+                      const revealed =
+                        !answered && (state.status === "ended" || state.status === "idle");
+                      const selectable = state.status === "playing" && !answered;
+                      const answerText = answered
+                        ? (state.answers[entry.id] ?? "")
+                        : revealed
+                          ? entry.canonical
+                          : "";
+                      const className = [
+                        "typer-row",
+                        selectable && "is-selectable",
+                        entry.id === highlightId && "is-current",
+                        answered && "is-answered",
+                        revealed && "is-revealed",
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          data-row-index={index}
+                          className={className}
+                          aria-disabled={!selectable}
+                          aria-label={`${entry.glyph}: ${answerText || "unanswered"}`}
+                          tabIndex={selectable ? 0 : -1}
+                          onMouseDown={(event) => {
+                            if (selectable) event.preventDefault();
+                          }}
+                          onClick={() => {
+                            if (selectable) handleSelect(index);
+                          }}
+                        >
+                          <span className="typer-kana font-kana" lang="ja">
+                            {entry.glyph}
+                            {entry.hint ? <span className="typer-hint">{entry.hint}</span> : null}
+                          </span>
+                          <span className="typer-answer">
+                            {answered && <Check size={12} aria-hidden="true" />}
+                            {answerText}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </section>
+                ))}
+              </div>
+            </div>
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
     </main>
   );
 }

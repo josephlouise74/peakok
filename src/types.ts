@@ -5,8 +5,27 @@ export type KanjiChallenge = "meaning" | "reading" | "listening";
 export type QuestionKind = "meaning" | "reading";
 export type PackQuizKind = QuestionKind | "mixed";
 export type Screen =
-  | "lobby" | "deck" | "study" | "quiz" | "survival" | "typer" | "summary"
-  | "packs" | "learn" | "survivalSetup" | "customSet" | "flashcardSetup" | "flashcards";
+  | "lobby"
+  | "deck"
+  | "study"
+  | "quiz"
+  | "survival"
+  | "typer"
+  | "summary"
+  | "packs"
+  | "learn"
+  | "survivalSetup"
+  | "customSet"
+  | "flashcardSetup"
+  | "flashcards"
+  | "progress"
+  | "history"
+  | "session"
+  | "mistakes"
+  | "account"
+  | "admin"
+  | "adminUser"
+  | "adminSession";
 export type ThemePref = "light" | "dark" | "system";
 export type PackSize = 10 | 20 | 25;
 export type SurvivalPoolChoice = "currentPack" | "allUnlocked" | "custom" | "weak" | "mySet";
@@ -92,6 +111,9 @@ export interface RoundConfig {
   targetCount?: number;
   /** round was built from a custom study set (summary extras) */
   customSet?: boolean;
+  /** which entry path created this round — recorded into game history so
+   *  deck/pack/custom-set/weak variants stay distinguishable */
+  origin?: "deck" | "pack" | "customSet" | "weak" | "survival";
 }
 
 /** Leitner-style mastery for one kanji, tracked per question kind. */
@@ -118,9 +140,7 @@ export interface KanaItemMastery {
 
 export type KanaScript = "hiragana" | "katakana";
 export type KanaType = "basic" | "dakuten" | "handakuten" | "study-only";
-export type KanaRow =
-  | "a" | "ka" | "sa" | "ta" | "na"
-  | "ha" | "ma" | "ya" | "ra" | "wa" | "n";
+export type KanaRow = "a" | "ka" | "sa" | "ta" | "na" | "ha" | "ma" | "ya" | "ra" | "wa" | "n";
 
 export interface KanaEntry {
   id: string;
@@ -135,14 +155,7 @@ export interface KanaEntry {
 }
 
 export type KanjiCategory =
-  | "numbers"
-  | "time"
-  | "people"
-  | "body"
-  | "nature"
-  | "places"
-  | "verbs-adjectives"
-  | "core";
+  "numbers" | "time" | "people" | "body" | "nature" | "places" | "verbs-adjectives" | "core";
 
 export interface KanjiReading {
   kana: string;
@@ -339,6 +352,12 @@ export interface AppState {
   kanaMastery: Record<string, KanaItemMastery>;
   /** per-word mastery for the opposite-words deck, keyed by entry.id */
   vocabMastery: Record<string, KanaItemMastery>;
+  /** session record being viewed on the session-detail screen */
+  historySessionId: string | null;
+  /** cloud user id selected on the admin users table */
+  adminUserId: string | null;
+  /** cloud game_sessions row id being viewed on the admin session screen */
+  adminSessionId: string | null;
 }
 
 export interface SaveData {
@@ -412,4 +431,8 @@ export type AppAction =
   | { type: "markMastery"; itemId: string; kind: QuestionKind; correct: boolean }
   | { type: "timeout"; now: number }
   | { type: "syncSave"; save: SaveData }
+  | { type: "openSession"; sessionId: string }
+  | { type: "openAdmin" }
+  | { type: "openAdminUser"; userId: string }
+  | { type: "openAdminSession"; userId: string; sessionId: string }
   | { type: "exitToLobby" };

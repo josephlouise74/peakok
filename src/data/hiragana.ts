@@ -30,15 +30,33 @@ const SPECS: readonly EntrySpec[] = [
   ["ぱ", "pa", "ha", "handakuten"], ["ぴ", "pi", "ha", "handakuten"], ["ぷ", "pu", "ha", "handakuten"], ["ぺ", "pe", "ha", "handakuten"], ["ぽ", "po", "ha", "handakuten"],
 ];
 
+// ids derive from romaji, which is not unique per glyph (じ/ぢ → "ji",
+// ず/づ → "zu"). The first spec keeps `hira-<romaji>` so existing save
+// keys stay valid; later duplicates get `-<kana>` appended.
+function withUniqueIds(entries: readonly KanaEntry[]): readonly KanaEntry[] {
+  const seen = new Set<string>();
+  return entries.map((entry) => {
+    if (!seen.has(entry.id)) {
+      seen.add(entry.id);
+      return entry;
+    }
+    const id = `${entry.id}-${entry.kana}`;
+    seen.add(id);
+    return { ...entry, id };
+  });
+}
+
 export const HIRAGANA_ENTRIES: readonly KanaEntry[] = Object.freeze(
-  SPECS.map(([kana, romaji, row, type, accepted]) => ({
-    id: `hira-${romaji.split(" ")[0]}`,
-    script: "hiragana" as const,
-    kana,
-    romaji,
-    type,
-    row,
-    quiz: true,
-    accepted: accepted ?? [romaji],
-  })),
+  withUniqueIds(
+    SPECS.map(([kana, romaji, row, type, accepted]) => ({
+      id: `hira-${romaji.split(" ")[0]}`,
+      script: "hiragana" as const,
+      kana,
+      romaji,
+      type,
+      row,
+      quiz: true,
+      accepted: accepted ?? [romaji],
+    })),
+  ),
 );

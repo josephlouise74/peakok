@@ -32,15 +32,33 @@ const SPECS: readonly EntrySpec[] = [
   ["ー", "chōonpu", null, "study-only"],
 ];
 
+// ids derive from romaji, which is not unique per glyph (ジ/ヂ → "ji",
+// ズ/ヅ → "zu", オ/ヲ → "o"). The first spec keeps `kata-<romaji>` so
+// existing save keys stay valid; later duplicates get `-<kana>` appended.
+function withUniqueIds(entries: readonly KanaEntry[]): readonly KanaEntry[] {
+  const seen = new Set<string>();
+  return entries.map((entry) => {
+    if (!seen.has(entry.id)) {
+      seen.add(entry.id);
+      return entry;
+    }
+    const id = `${entry.id}-${entry.kana}`;
+    seen.add(id);
+    return { ...entry, id };
+  });
+}
+
 export const KATAKANA_ENTRIES: readonly KanaEntry[] = Object.freeze(
-  SPECS.map(([kana, romaji, row, type, accepted]) => ({
-    id: `kata-${romaji === "chōonpu" ? "choon" : romaji.split(" ")[0]}`,
-    script: "katakana" as const,
-    kana,
-    romaji,
-    type,
-    row,
-    quiz: type !== "study-only",
-    accepted: accepted ?? (type === "study-only" ? [] : [romaji]),
-  })),
+  withUniqueIds(
+    SPECS.map(([kana, romaji, row, type, accepted]) => ({
+      id: `kata-${romaji === "chōonpu" ? "choon" : romaji.split(" ")[0]}`,
+      script: "katakana" as const,
+      kana,
+      romaji,
+      type,
+      row,
+      quiz: type !== "study-only",
+      accepted: accepted ?? (type === "study-only" ? [] : [romaji]),
+    })),
+  ),
 );

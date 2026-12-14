@@ -12,6 +12,7 @@ import {
   VOCAB_OPPOSITES,
 } from "../src/data/vocabOpposites";
 import type { FlashcardConfig, VocabOppositeEntry } from "../src/types";
+import { gotoApp } from "./helpers";
 
 /* ---------- pure logic ---------- */
 
@@ -168,7 +169,7 @@ test.describe("vocab-opposites — flashcards", () => {
 /* ---------- UI ---------- */
 
 async function openVocabDeck(page: Page) {
-  await page.goto("/");
+  await gotoApp(page);
   await page.getByRole("button", { name: /Opposite Words/ }).click();
   await expect(page.getByRole("heading", { name: "Opposite Words" })).toBeVisible();
 }
@@ -177,7 +178,7 @@ test.describe("vocab-opposites — UI", () => {
   test("lobby shows the deck and deck screen offers study/speedrun/survival/flashcards", async ({
     page,
   }) => {
-    await page.goto("/");
+    await gotoApp(page);
     await expect(page.getByText("34 words · Antonyms")).toBeVisible();
     await openVocabDeck(page);
     await expect(page.getByRole("button", { name: /Study/ })).toBeVisible();
@@ -232,8 +233,11 @@ test.describe("vocab-opposites — UI", () => {
   });
 
   test("flashcard session shows the opposite on the card back", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: /Flashcards/ }).first().click();
+    await gotoApp(page);
+    await page
+      .getByRole("button", { name: /Flashcards/ })
+      .first()
+      .click();
     await page.getByRole("button", { name: /反意語 Opposite Words/ }).click();
     await page.getByRole("button", { name: /Start ·/ }).click();
     await expect(page.locator(".flashcard-scene")).toBeVisible();
@@ -241,9 +245,9 @@ test.describe("vocab-opposites — UI", () => {
     await page.locator(".flashcard-scene").click();
     await expect(page.locator(".flashcard-inner.is-flipped")).toHaveCount(1);
     await expect(page.locator(".flashcard-back__example-meaning")).toContainText("Opposite");
-    // persistent edge hints appear once the card is gradeable
-    await expect(page.locator(".flashcard-edge-label--again")).toBeVisible();
-    await expect(page.locator(".flashcard-edge-label--gotit")).toBeVisible();
+    // once flipped, the card is gradeable: grade buttons enabled
+    await expect(page.locator(".flashcard-grade__again")).toBeEnabled();
+    await expect(page.locator(".flashcard-grade__gotit")).toBeEnabled();
 
     await page.locator(".flashcard-grade__gotit").click();
     await expect(page.getByText(/Card 2\//)).toBeVisible({ timeout: 3000 });
@@ -260,7 +264,7 @@ test.describe("vocab-opposites — UI", () => {
         }),
       );
     });
-    await page.goto("/");
+    await gotoApp(page);
     await openVocabDeck(page);
     await page.getByRole("button", { name: /Speedrun/ }).click();
     await expect(page.locator(".prompt-card__glyph")).toBeVisible();
@@ -268,7 +272,10 @@ test.describe("vocab-opposites — UI", () => {
     const prompt = (await page.locator(".prompt-card__glyph").innerText()).trim();
     const entry = VOCAB_OPPOSITES.find((e) => e.word === prompt || e.english === prompt)!;
     const opposite = getVocabOppositeById(entry.oppositeId)!;
-    await page.locator(".option-btn", { hasText: label(opposite) }).first().click();
+    await page
+      .locator(".option-btn", { hasText: label(opposite) })
+      .first()
+      .click();
     await expect(page.getByText("Question 2/20")).toBeVisible({ timeout: 3000 });
     await expect
       .poll(async () => {

@@ -75,6 +75,9 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
   }, [isKanji, prefs, packs, levels, state.selectedPack, state.customSelection, state.deckId, state.includeDakuten, save]);
 
   const poolOptions = POOL_OPTIONS.filter((option) => isKanji || !option.kanjiOnly);
+  const poolLabel = POOL_OPTIONS.find((option) => option.value === prefs.pool)?.label ?? prefs.pool;
+  const timerLabel = TIMER_OPTIONS.find((option) => option.value === prefs.timer)?.label ?? prefs.timer;
+  const typeLabel = QUESTION_TYPES.find((option) => option.value === prefs.questionType)?.label ?? "";
 
   return (
     <main className="screen">
@@ -249,6 +252,40 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
         {prefs.timer !== "off" && (
           <p className="deck-note">Running out of time counts as a wrong answer.</p>
         )}
+      </section>
+
+      <section className="option-group" aria-label="Run summary">
+        <h2>Run summary</h2>
+        <dl className="survival-summary__grid">
+          <div>
+            <dt>Pool</dt>
+            <dd>
+              {poolLabel} · {poolCount}
+            </dd>
+          </div>
+          <div>
+            <dt>Ramp</dt>
+            <dd>{prefs.ramp ? "On" : "Off"}</dd>
+          </div>
+          {isKanji && (
+            <div>
+              <dt>Type</dt>
+              <dd>{typeLabel}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Lives</dt>
+            <dd>{prefs.lives}</dd>
+          </div>
+          <div>
+            <dt>Choices</dt>
+            <dd>{prefs.choices}</dd>
+          </div>
+          <div>
+            <dt>Timer</dt>
+            <dd>{timerLabel}</dd>
+          </div>
+        </dl>
       </section>
 
       <button

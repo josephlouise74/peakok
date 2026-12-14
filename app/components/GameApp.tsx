@@ -13,7 +13,17 @@ import { CustomSetScreen } from "../../src/components/CustomSetScreen";
 import { SurvivalSetupScreen } from "../../src/components/SurvivalSetupScreen";
 import { FlashcardSetupScreen } from "../../src/components/FlashcardSetupScreen";
 import { FlashcardScreen } from "../../src/components/FlashcardScreen";
+import { ProgressScreen } from "../../src/components/ProgressScreen";
+import { HistoryScreen } from "../../src/components/HistoryScreen";
+import { SessionDetailScreen } from "../../src/components/SessionDetailScreen";
+import { MistakesScreen } from "../../src/components/MistakesScreen";
+import { AccountScreen } from "../../src/components/AccountScreen";
+import { AuthModal } from "../../src/components/AuthModal";
 import { TopBar } from "../../src/components/TopBar";
+import { AdminDashboard } from "../../src/components/admin/AdminDashboard";
+import { AdminUserProfile } from "../../src/components/admin/AdminUserProfile";
+import { AdminSessionDetail } from "../../src/components/admin/AdminSessionDetail";
+import { useIsAdmin } from "../../src/components/useAdminStatus";
 import { getDeckEntries } from "../../src/data/decks";
 import {
   duplicateCustomSet,
@@ -25,9 +35,19 @@ import {
   upsertCustomSet,
 } from "../../src/data/customSets";
 import { answerFeedback, applyFeedback } from "../../src/game/feedback";
+import {
+  appendSession,
+  buildRoundSession,
+  mergeCloudSessions,
+  readHistoryKey,
+} from "../../src/game/history";
+import { runSync } from "../../src/game/historySync";
+import { GUEST_HISTORY_KEY, GUEST_SAVE_KEY, getOwnerId, setOwnerId } from "../../src/game/owner";
+import { mergeSaveData } from "../../src/game/saveMerge";
 import { appReducer, initialAppState } from "../../src/game/reducer";
 import { recordKanaAnswer, recordKanjiAnswer } from "../../src/game/mastery";
-import { defaultSave, loadSave, writeSave } from "../../src/game/save";
+import { defaultSave, loadSave, sanitizeSaveData, writeSave } from "../../src/game/save";
+import { useAuthUser } from "../../src/components/useAuthUser";
 import { playSfx, setSfxMuted } from "../../src/game/sfx";
 import { applyTheme } from "../../src/game/theme";
 import type { DeckId, SaveData } from "../../src/types";
@@ -46,73 +66,238 @@ export function GameApp() {
   const [hydrated, setHydrated] = useState(false);
   const processedRound = useRef(0);
   const answersSeen = useRef(0);
+  const historyProcessed = useRef(0);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  // auth + cloud sync — single authoritative source via useAuthUser
+  const {
+    user,
+    client: supabaseClient,
+    configured: authConfigured,
+    loading: authLoading,
+  } = useAuthUser();
+  const [guestDismissed, setGuestDismissed] = useState(false);
+  const authModalOpen = !authLoading && !user && !guestDismissed;
+  // UI hint only — the admin-api Edge Function re-verifies on every request
+  const isAdmin = useIsAdmin(user, supabaseClient);
+  const authRef = useRef({ user, supabaseClient });
+  useEffect(() => {
+    authRef.current = { user, supabaseClient };
+  }, [user, supabaseClient]);
+  const lastUserId = useRef<string | null | undefined>(undefined);
+  const syncTimer = useRef<number | null>(null);
+  const syncing = useRef(false);
+
+  // apply a sync-merged save only if the account that started the sync is
+  // still the active one — prevents account A's data landing under account B
+  const applySyncedSave = useCallback(
+    (expectedUid: string) => (merged: SaveData) => {
+      if (authRef.current.user?.id === expectedUid) setSave(merged);
+    },
+    [],
+  );
+
+  const scheduleCloudSync = useCallback(() => {
+    const { user: u, supabaseClient: client } = authRef.current;
+    if (!u || !client || syncing.current) return;
+    if (syncTimer.current !== null) window.clearTimeout(syncTimer.current);
+    syncTimer.current = window.setTimeout(() => {
+      syncTimer.current = null;
+      // the active account may have changed while the debounce was pending
+      if (authRef.current.user?.id !== u.id) return;
+      syncing.current = true;
+      void runSync(client, u.id, loadSave(), applySyncedSave(u.id))
+        .catch(() => {})
+        .finally(() => {
+          syncing.current = false;
+        });
+    }, 1500);
+  }, [applySyncedSave]);
+
+  // auth transitions: guest ↔ account store switch + migration + initial sync
+  useEffect(() => {
+    if (authLoading) return;
+    const uid = user?.id ?? null;
+    if (lastUserId.current === uid) return;
+    lastUserId.current = uid;
+
+    // deferred so store switching + setSave don't run synchronously in the
+    // effect body (react-hooks/set-state-in-effect)
+    const id = window.setTimeout(() => {
+      const previousOwner = getOwnerId();
+      if (uid) {
+        if (previousOwner === uid) {
+          // same account returning — resume normal sync
+          if (supabaseClient) {
+            void runSync(supabaseClient, uid, loadSave(), applySyncedSave(uid)).catch(() => {});
+          }
+        } else {
+          // account-scoped stores become the live stores for this uid
+          setOwnerId(uid);
+          if (previousOwner === null) {
+            // FIRST sign-in on this device: import guest data once
+            // (guest keys themselves are never touched)
+            let guestSave: SaveData | null = null;
+            try {
+              const raw = window.localStorage.getItem(GUEST_SAVE_KEY);
+              if (raw) guestSave = sanitizeSaveData(JSON.parse(raw));
+            } catch {
+              guestSave = null;
+            }
+            const guestSessions = readHistoryKey(GUEST_HISTORY_KEY);
+            const accountSave = loadSave();
+            const mergedSave = guestSave ? mergeSaveData(accountSave, guestSave, "a") : accountSave;
+            mergeCloudSessions(guestSessions);
+            setSave(mergedSave);
+            writeSave(mergedSave);
+            if (supabaseClient) {
+              void runSync(supabaseClient, uid, mergedSave, applySyncedSave(uid)).catch(() => {});
+            }
+          } else {
+            // DIFFERENT account on the same device (Decision G owner guard):
+            // switch to that account's stores — never auto-import guest data;
+            // it stays preserved in the guest keys for an explicit choice.
+            const accountSave = loadSave();
+            setSave(accountSave);
+            if (supabaseClient) {
+              void runSync(supabaseClient, uid, accountSave, applySyncedSave(uid)).catch(() => {});
+            }
+          }
+        }
+      } else {
+        // signed out → guest stores become live again; account data untouched
+        if (previousOwner) {
+          setOwnerId(null);
+          setSave(loadSave());
+        }
+        // a sign-out (or first guest resolution) may resurface the auth prompt
+        setGuestDismissed(false);
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [user?.id, authLoading, supabaseClient, applySyncedSave]);
+
+  // retry pending uploads when connectivity returns
+  useEffect(() => {
+    const onOnline = () => scheduleCloudSync();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [scheduleCloudSync]);
+
+  // record an abandoned round before exitToLobby/restartRound destroys it
+  const recordAbandonedIfActive = useCallback(() => {
+    const current = stateRef.current;
+    if (
+      (current.mode === "speedrun" ||
+        current.mode === "survival" ||
+        current.mode === "flashcards") &&
+      current.roundStartedAt !== null &&
+      !current.roundEnded &&
+      current.questions.length > 0
+    ) {
+      const record = buildRoundSession(current, {
+        status: "abandoned",
+        endReason: "explicit_exit",
+      });
+      if (record) {
+        appendSession(record);
+        scheduleCloudSync();
+      }
+    }
+  }, [scheduleCloudSync]);
+
+  const handleTyperSession = useCallback(
+    (record: Parameters<typeof appendSession>[0]) => {
+      appendSession(record);
+      scheduleCloudSync();
+    },
+    [scheduleCloudSync],
+  );
 
   // wrapped dispatch keeps prefs mirrored into the save blob at the source
-  const dispatch = useCallback((action: Parameters<typeof baseDispatch>[0]) => {
-    baseDispatch(action);
-    if (action.type === "toggleSound") {
-      setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, sound: !prev.prefs.sound } }));
-    } else if (action.type === "setTheme") {
-      setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, theme: action.theme } }));
-    } else if (action.type === "setPackSize") {
-      setSave((prev) => ({ ...prev, packSize: action.size }));
-    } else if (action.type === "updateSurvivalPref") {
-      setSave((prev) => ({
-        ...prev,
-        survivalPrefs: { ...prev.survivalPrefs, ...action.patch },
-      }));
-    } else if (action.type === "updateLearnPref") {
-      setSave((prev) => ({
-        ...prev,
-        learnPrefs: { ...prev.learnPrefs, ...action.patch },
-      }));
-    } else if (action.type === "toggleCustomChar") {
-      setSave((prev) => ({
-        ...prev,
-        customSelection: toggleKanjiId(prev.customSelection, action.character),
-      }));
-    } else if (action.type === "setCustomSelection") {
-      setSave((prev) => ({ ...prev, customSelection: sanitizeKanjiIds(action.characters) }));
-    } else if (action.type === "saveCustomSet") {
-      setSave((prev) => ({
-        ...prev,
-        customSets: upsertCustomSet(prev.customSets, action.name, prev.customSelection, action.now),
-      }));
-    } else if (action.type === "renameCustomSet") {
-      setSave((prev) => ({
-        ...prev,
-        customSets: renameCustomSet(prev.customSets, action.id, action.name, action.now),
-      }));
-    } else if (action.type === "duplicateCustomSet") {
-      setSave((prev) => ({
-        ...prev,
-        customSets: duplicateCustomSet(prev.customSets, action.id, action.now),
-      }));
-    } else if (action.type === "deleteCustomSet") {
-      setSave((prev) => ({ ...prev, customSets: removeCustomSet(prev.customSets, action.id) }));
-    } else if (action.type === "loadCustomSet") {
-      setSave((prev) => {
-        const characters = loadSetCharacters(prev.customSets, action.id);
-        return characters ? { ...prev, customSelection: characters } : prev;
-      });
-    } else if (action.type === "markMastery") {
-      setSave((prev) => ({
-        ...prev,
-        kanjiMastery: {
-          ...prev.kanjiMastery,
-          [action.itemId]: recordKanjiAnswer(
-            prev.kanjiMastery[action.itemId],
-            action.kind,
-            action.correct,
-            Date.now(),
+  const dispatch = useCallback(
+    (action: Parameters<typeof baseDispatch>[0]) => {
+      if (
+        (action.type === "exitToLobby" || action.type === "restartRound") &&
+        stateRef.current.roundStartedAt !== null &&
+        !stateRef.current.roundEnded
+      ) {
+        recordAbandonedIfActive();
+      }
+      baseDispatch(action);
+      if (action.type === "toggleSound") {
+        setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, sound: !prev.prefs.sound } }));
+      } else if (action.type === "setTheme") {
+        setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, theme: action.theme } }));
+      } else if (action.type === "setPackSize") {
+        setSave((prev) => ({ ...prev, packSize: action.size }));
+      } else if (action.type === "updateSurvivalPref") {
+        setSave((prev) => ({
+          ...prev,
+          survivalPrefs: { ...prev.survivalPrefs, ...action.patch },
+        }));
+      } else if (action.type === "updateLearnPref") {
+        setSave((prev) => ({
+          ...prev,
+          learnPrefs: { ...prev.learnPrefs, ...action.patch },
+        }));
+      } else if (action.type === "toggleCustomChar") {
+        setSave((prev) => ({
+          ...prev,
+          customSelection: toggleKanjiId(prev.customSelection, action.character),
+        }));
+      } else if (action.type === "setCustomSelection") {
+        setSave((prev) => ({ ...prev, customSelection: sanitizeKanjiIds(action.characters) }));
+      } else if (action.type === "saveCustomSet") {
+        setSave((prev) => ({
+          ...prev,
+          customSets: upsertCustomSet(
+            prev.customSets,
+            action.name,
+            prev.customSelection,
+            action.now,
           ),
-        },
-      }));
-    } else if (action.type === "timeout") {
-      playSfx("wrong");
-      navigator.vibrate?.([40, 60, 40]);
-    }
-  }, [baseDispatch]);
+        }));
+      } else if (action.type === "renameCustomSet") {
+        setSave((prev) => ({
+          ...prev,
+          customSets: renameCustomSet(prev.customSets, action.id, action.name, action.now),
+        }));
+      } else if (action.type === "duplicateCustomSet") {
+        setSave((prev) => ({
+          ...prev,
+          customSets: duplicateCustomSet(prev.customSets, action.id, action.now),
+        }));
+      } else if (action.type === "deleteCustomSet") {
+        setSave((prev) => ({ ...prev, customSets: removeCustomSet(prev.customSets, action.id) }));
+      } else if (action.type === "loadCustomSet") {
+        setSave((prev) => {
+          const characters = loadSetCharacters(prev.customSets, action.id);
+          return characters ? { ...prev, customSelection: characters } : prev;
+        });
+      } else if (action.type === "markMastery") {
+        setSave((prev) => ({
+          ...prev,
+          kanjiMastery: {
+            ...prev.kanjiMastery,
+            [action.itemId]: recordKanjiAnswer(
+              prev.kanjiMastery[action.itemId],
+              action.kind,
+              action.correct,
+              Date.now(),
+            ),
+          },
+        }));
+      } else if (action.type === "timeout") {
+        playSfx("wrong");
+        navigator.vibrate?.([40, 60, 40]);
+      }
+    },
+    [baseDispatch, recordAbandonedIfActive],
+  );
 
   // load persisted save once on mount, then hydrate prefs into the reducer
   useEffect(() => {
@@ -173,7 +358,8 @@ export function GameApp() {
 
   // round timer
   useEffect(() => {
-    if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") return;
+    if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards")
+      return;
     const id = window.setInterval(() => dispatch({ type: "tick", now: Date.now() }), 250);
     return () => window.clearInterval(id);
   }, [state.screen, dispatch]);
@@ -291,9 +477,29 @@ export function GameApp() {
     playSfx(mode === "survival" && lives <= 0 ? "gameOver" : "roundClear");
   }, [state]);
 
+  // completed round → local game history, once per roundId (same guard
+  // pattern as the bests/stats effect above)
+  useEffect(() => {
+    if (
+      state.screen !== "summary" ||
+      !state.roundEnded ||
+      (state.mode !== "speedrun" && state.mode !== "survival" && state.mode !== "flashcards") ||
+      historyProcessed.current === state.roundId
+    ) {
+      return;
+    }
+    historyProcessed.current = state.roundId;
+    const record = buildRoundSession(state, { status: "completed" });
+    if (record) {
+      appendSession(record);
+      scheduleCloudSync();
+    }
+  }, [state, scheduleCloudSync]);
+
   // keyboard controls
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (authModalOpen) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
@@ -325,51 +531,163 @@ export function GameApp() {
         if (event.key === "Escape") dispatch({ type: "navigate", screen: "deck" });
       } else if (state.screen === "deck") {
         if (event.key === "Escape") dispatch({ type: "exitToLobby" });
+      } else if (
+        state.screen === "progress" ||
+        state.screen === "history" ||
+        state.screen === "session" ||
+        state.screen === "mistakes" ||
+        state.screen === "account" ||
+        state.screen === "admin" ||
+        state.screen === "adminUser" ||
+        state.screen === "adminSession"
+      ) {
+        if (event.key === "Escape") {
+          dispatch(
+            state.screen === "progress" || state.screen === "account" || state.screen === "admin"
+              ? { type: "exitToLobby" }
+              : state.screen === "session"
+                ? { type: "navigate", screen: "history" }
+                : state.screen === "adminUser"
+                  ? { type: "navigate", screen: "admin" }
+                  : state.screen === "adminSession"
+                    ? {
+                        type: "navigate",
+                        screen: state.adminUserId ? "adminUser" : "admin",
+                      }
+                    : { type: "navigate", screen: "progress" },
+          );
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state, dispatch]);
+  }, [state, dispatch, authModalOpen]);
 
   return (
     <>
-      <TopBar state={state} dispatch={dispatch} />
-      <div className={state.screen === "typer" ? "app-main app-main--wide" : "app-main"}>
-        {state.screen === "lobby" && <LobbyScreen state={state} dispatch={dispatch} save={save} />}
-        {state.screen === "deck" && <DeckScreen state={state} dispatch={dispatch} save={save} />}
-        {state.screen === "study" && <StudyScreen state={state} dispatch={dispatch} />}
-        {(state.screen === "quiz" || state.screen === "survival") && (
-          <GameScreen state={state} dispatch={dispatch} />
-        )}
-        {state.screen === "typer" && (
-          <TypeRomajiScreen
-            key={`${state.deckId}:${state.includeDakuten}`}
-            deckId={state.deckId}
-            includeDakuten={state.includeDakuten}
-            dispatch={dispatch}
-          />
-        )}
-        {state.screen === "summary" && <SummaryScreen state={state} dispatch={dispatch} save={save} />}
-        {state.screen === "packs" && <PackScreen state={state} dispatch={dispatch} save={save} />}
-        {state.screen === "learn" && (
-          <LearnScreen
-            key={`${state.learnIds?.join("|") ?? ""}:${state.learnPrefs.sessionSize}:${state.learnPrefs.order}:${state.learnForceAll}`}
-            state={state}
-            dispatch={dispatch}
-            save={save}
-          />
-        )}
-        {state.screen === "customSet" && (
-          <CustomSetScreen state={state} dispatch={dispatch} save={save} />
-        )}
-        {state.screen === "survivalSetup" && (
-          <SurvivalSetupScreen state={state} dispatch={dispatch} save={save} />
-        )}
-        {state.screen === "flashcardSetup" && (
-          <FlashcardSetupScreen state={state} dispatch={dispatch} save={save} />
-        )}
-        {state.screen === "flashcards" && <FlashcardScreen state={state} dispatch={dispatch} />}
-      </div>
+      {authLoading ? (
+        <div className="auth-loading" role="status" aria-label="Checking sign-in">
+          <div className="auth-loading__inner">
+            <span className="auth-loading__glyph font-kana" aria-hidden="true">
+              あ
+            </span>
+            <span className="auth-loading__label">Pekok Nihongo</span>
+          </div>
+        </div>
+      ) : (
+        <>
+          <TopBar state={state} dispatch={dispatch} isAdmin={isAdmin === true} />
+          <div className={state.screen === "typer" ? "app-main app-main--wide" : "app-main"}>
+            {state.screen === "lobby" && (
+              <LobbyScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "deck" && (
+              <DeckScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "study" && <StudyScreen state={state} dispatch={dispatch} />}
+            {(state.screen === "quiz" || state.screen === "survival") && (
+              <GameScreen state={state} dispatch={dispatch} />
+            )}
+            {state.screen === "typer" && (
+              <TypeRomajiScreen
+                key={`${state.deckId}:${state.includeDakuten}`}
+                deckId={state.deckId}
+                includeDakuten={state.includeDakuten}
+                dispatch={dispatch}
+                onSession={handleTyperSession}
+              />
+            )}
+            {state.screen === "summary" && (
+              <SummaryScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "packs" && (
+              <PackScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "learn" && (
+              <LearnScreen
+                key={`${state.learnIds?.join("|") ?? ""}:${state.learnPrefs.sessionSize}:${state.learnPrefs.order}:${state.learnForceAll}`}
+                state={state}
+                dispatch={dispatch}
+                save={save}
+              />
+            )}
+            {state.screen === "customSet" && (
+              <CustomSetScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "survivalSetup" && (
+              <SurvivalSetupScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "flashcardSetup" && (
+              <FlashcardSetupScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "flashcards" && <FlashcardScreen state={state} dispatch={dispatch} />}
+            {state.screen === "progress" && (
+              <ProgressScreen state={state} dispatch={dispatch} save={save} />
+            )}
+            {state.screen === "history" && <HistoryScreen state={state} dispatch={dispatch} />}
+            {state.screen === "session" && (
+              <SessionDetailScreen state={state} dispatch={dispatch} />
+            )}
+            {state.screen === "mistakes" && <MistakesScreen state={state} dispatch={dispatch} />}
+            {state.screen === "account" && (
+              <AccountScreen
+                state={state}
+                dispatch={dispatch}
+                save={save}
+                auth={{ user, configured: authConfigured, loading: authLoading }}
+                isAdmin={isAdmin === true}
+              />
+            )}
+            {state.screen === "admin" && supabaseClient && isAdmin === true && (
+              <AdminDashboard dispatch={dispatch} client={supabaseClient} />
+            )}
+            {state.screen === "adminUser" && supabaseClient && isAdmin === true && (
+              <AdminUserProfile
+                key={state.adminUserId}
+                state={state}
+                dispatch={dispatch}
+                client={supabaseClient}
+              />
+            )}
+            {state.screen === "adminSession" && supabaseClient && isAdmin === true && (
+              <AdminSessionDetail
+                key={`${state.adminUserId}:${state.adminSessionId}`}
+                state={state}
+                dispatch={dispatch}
+                client={supabaseClient}
+              />
+            )}
+            {(state.screen === "admin" ||
+              state.screen === "adminUser" ||
+              state.screen === "adminSession") &&
+              (isAdmin !== true || !supabaseClient) && (
+                <main className="screen admin-screen">
+                  <section className="lobby-hero">
+                    <p className="eyebrow">Administration</p>
+                    <h1>Not available</h1>
+                    <p className="lede">
+                      {isAdmin === null
+                        ? "Checking administrator access…"
+                        : "Administrator access is required for this area."}
+                    </p>
+                  </section>
+                  <button
+                    type="button"
+                    className="btn-secondary tactile"
+                    onClick={() => dispatch({ type: "exitToLobby" })}
+                  >
+                    Back to lobby
+                  </button>
+                </main>
+              )}
+          </div>
+        </>
+      )}
+      <AuthModal
+        open={authModalOpen}
+        configured={authConfigured}
+        onDismiss={() => setGuestDismissed(true)}
+      />
     </>
   );
 }

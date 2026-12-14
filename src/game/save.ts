@@ -1,5 +1,6 @@
 import { DEFAULT_PACK_SIZE } from "../data/packs";
 import { sanitizeCustomSets, sanitizeKanjiIds } from "../data/customSets";
+import { currentSaveKey } from "./owner";
 import type { DeckId, KanaItemMastery, LearnPrefs, PackSize, SaveData, ThemePref } from "../types";
 
 export const SAVE_KEY = "pekok-save-v1";
@@ -60,11 +61,7 @@ function mergeSave(raw: unknown): SaveData {
   const bests: SaveData["bests"] = {};
   if (isRecord(raw.bests)) {
     for (const [key, value] of Object.entries(raw.bests)) {
-      if (
-        isRecord(value) &&
-        typeof value.score === "number" &&
-        typeof value.timeMs === "number"
-      ) {
+      if (isRecord(value) && typeof value.score === "number" && typeof value.timeMs === "number") {
         bests[key] = { score: value.score, timeMs: value.timeMs };
       }
     }
@@ -126,7 +123,9 @@ function mergeSave(raw: unknown): SaveData {
     packSize,
     customSets: sanitizeCustomSets(raw.customSets),
     customSelection: sanitizeKanjiIds(
-      Array.isArray(raw.customSelection) ? raw.customSelection.filter((c): c is string => typeof c === "string") : [],
+      Array.isArray(raw.customSelection)
+        ? raw.customSelection.filter((c): c is string => typeof c === "string")
+        : [],
     ),
     learnPrefs,
     kanaMastery: isRecord(raw.kanaMastery)
@@ -138,11 +137,16 @@ function mergeSave(raw: unknown): SaveData {
   };
 }
 
+/** Sanitize an unknown blob (localStorage or cloud jsonb) into SaveData. */
+export function sanitizeSaveData(raw: unknown): SaveData {
+  return mergeSave(raw);
+}
+
 /** Defensive load — corrupted or missing data never crashes the app. */
 export function loadSave(): SaveData {
   if (typeof window === "undefined") return defaultSave();
   try {
-    const raw = window.localStorage.getItem(SAVE_KEY);
+    const raw = window.localStorage.getItem(currentSaveKey());
     if (!raw) return defaultSave();
     return mergeSave(JSON.parse(raw));
   } catch {
@@ -153,7 +157,7 @@ export function loadSave(): SaveData {
 export function writeSave(save: SaveData): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    window.localStorage.setItem(currentSaveKey(), JSON.stringify(save));
   } catch {
     // storage full or unavailable — persistence is best-effort
   }

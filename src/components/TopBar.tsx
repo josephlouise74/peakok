@@ -2,7 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Ellipsis, Flame, Heart, Monitor, Moon, Sun, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Ellipsis,
+  Flame,
+  Heart,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { getDeck, SURVIVAL_MAX_LIVES, SURVIVAL_TARGET_CORRECT } from "../data/decks";
 import { formatMs } from "../game/logic";
 import type { AppAction, AppState } from "../types";
@@ -10,13 +22,16 @@ import type { AppAction, AppState } from "../types";
 interface TopBarProps {
   state: AppState;
   dispatch: (action: AppAction) => void;
+  isAdmin?: boolean;
 }
 
 function backAction(state: AppState): AppAction {
   switch (state.screen) {
     case "deck":
     case "study":
-      return state.screen === "study" ? { type: "navigate", screen: "deck" } : { type: "exitToLobby" };
+      return state.screen === "study"
+        ? { type: "navigate", screen: "deck" }
+        : { type: "exitToLobby" };
     case "typer":
       return { type: "navigate", screen: "deck" };
     case "packs":
@@ -38,6 +53,20 @@ function backAction(state: AppState): AppAction {
     case "survival":
     case "summary":
       return { type: "exitToLobby" };
+    case "progress":
+      return { type: "exitToLobby" };
+    case "history":
+    case "mistakes":
+    case "account":
+      return { type: "navigate", screen: "progress" };
+    case "adminUser":
+      return { type: "navigate", screen: "admin" };
+    case "adminSession":
+      return { type: "navigate", screen: state.adminUserId ? "adminUser" : "admin" };
+    case "admin":
+      return { type: "exitToLobby" };
+    case "session":
+      return { type: "navigate", screen: "history" };
     default:
       return { type: "exitToLobby" };
   }
@@ -99,7 +128,7 @@ function useCountUp(target: number, duration = 320): number {
   return value;
 }
 
-function TopBarMenu({ state, dispatch }: TopBarProps) {
+function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -142,9 +171,39 @@ function TopBarMenu({ state, dispatch }: TopBarProps) {
             className="topbar__menu-item"
             onClick={() => dispatch({ type: "toggleSound" })}
           >
-            {state.soundOn ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+            {state.soundOn ? (
+              <Volume2 size={18} aria-hidden="true" />
+            ) : (
+              <VolumeX size={18} aria-hidden="true" />
+            )}
             <span>Sound {state.soundOn ? "on" : "off"}</span>
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="topbar__menu-item"
+            onClick={() => {
+              setOpen(false);
+              dispatch({ type: "navigate", screen: "progress" });
+            }}
+          >
+            <BarChart3 size={18} aria-hidden="true" />
+            <span>Progress</span>
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              role="menuitem"
+              className="topbar__menu-item"
+              onClick={() => {
+                setOpen(false);
+                dispatch({ type: "openAdmin" });
+              }}
+            >
+              <ShieldCheck size={18} aria-hidden="true" />
+              <span>Admin</span>
+            </button>
+          )}
           <div className="topbar__menu-sep" role="separator" />
           <div className="topbar__menu-links" role="group" aria-label="References">
             <span className="topbar__menu-label">References</span>
@@ -178,7 +237,7 @@ function TopBarMenu({ state, dispatch }: TopBarProps) {
               <button
                 key={value}
                 type="button"
-                className={`topbar__menu-theme${state.theme === value ? " is-active" : ""}`}
+                className={`topbar__menu-theme${state.theme === value ? "is-active" : ""}`}
                 aria-pressed={state.theme === value}
                 onClick={() => dispatch({ type: "setTheme", theme: value })}
               >
@@ -193,7 +252,7 @@ function TopBarMenu({ state, dispatch }: TopBarProps) {
   );
 }
 
-export function TopBar({ state, dispatch }: TopBarProps) {
+export function TopBar({ state, dispatch, isAdmin }: TopBarProps) {
   const inRound =
     state.screen === "quiz" || state.screen === "survival" || state.screen === "flashcards";
   const deck = state.deckId ? getDeck(state.deckId) : null;
@@ -252,7 +311,7 @@ export function TopBar({ state, dispatch }: TopBarProps) {
               <strong>{formatMs(state.elapsedMs)}</strong>
             </div>
           ) : null}
-          <TopBarMenu state={state} dispatch={dispatch} />
+          <TopBarMenu state={state} dispatch={dispatch} isAdmin={isAdmin} />
         </div>
       </div>
 
@@ -260,7 +319,9 @@ export function TopBar({ state, dispatch }: TopBarProps) {
         <div className="topbar__row topbar__row--chips">
           <span className="hud-stat hud-stat--score" aria-label={`Score ${state.score}`}>
             <span>Score</span>
-            <strong key={state.score} className="hud-stat__pop">{scoreDisplay}</strong>
+            <strong key={state.score} className="hud-stat__pop">
+              {scoreDisplay}
+            </strong>
           </span>
           <span className="hud-stat hud-stat--combo">
             <Flame size={16} aria-hidden="true" />

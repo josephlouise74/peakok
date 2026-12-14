@@ -117,6 +117,9 @@ function initialState(): AppState {
     flashcardFrom: null,
     kanaMastery: {},
     vocabMastery: {},
+    historySessionId: null,
+    adminUserId: null,
+    adminSessionId: null,
   };
 }
 
@@ -233,7 +236,9 @@ function shouldEndRound(state: AppState): boolean {
 
 function finishRound(state: AppState, now: number): AppState {
   const elapsedMs =
-    state.roundStartedAt !== null ? Math.max(state.elapsedMs, now - state.roundStartedAt) : state.elapsedMs;
+    state.roundStartedAt !== null
+      ? Math.max(state.elapsedMs, now - state.roundStartedAt)
+      : state.elapsedMs;
   return { ...state, screen: "summary", roundEnded: true, elapsedMs };
 }
 
@@ -317,6 +322,7 @@ function survivalConfig(state: AppState, now: number): RoundConfig | null {
       lives: prefs.lives,
       timerMs,
       ramp,
+      origin: "survival",
       // tiny custom sets would end at pool exhaustion in a couple of
       // questions — cycle them like the custom-set quiz does
       ...(prefs.pool === "mySet" && poolIds.length > 0
@@ -335,6 +341,7 @@ function survivalConfig(state: AppState, now: number): RoundConfig | null {
       lives: prefs.lives,
       timerMs,
       ramp,
+      origin: "survival",
     };
   }
 
@@ -347,14 +354,24 @@ function survivalConfig(state: AppState, now: number): RoundConfig | null {
     lives: prefs.lives,
     timerMs,
     ramp,
+    origin: "survival",
   };
 }
 
 function quizConfig(
   poolIds: readonly string[] | null,
   questionKind: RoundConfig["questionKind"],
+  origin: NonNullable<RoundConfig["origin"]> = "deck",
 ): RoundConfig {
-  return { poolIds, questionKind, choiceCount: 4, lives: SURVIVAL_MAX_LIVES, timerMs: 0, ramp: null };
+  return {
+    poolIds,
+    questionKind,
+    choiceCount: 4,
+    lives: SURVIVAL_MAX_LIVES,
+    timerMs: 0,
+    ramp: null,
+    origin,
+  };
 }
 
 /** Shared commit tail for `answer` (MC pick), `submitRecallText` (typed
@@ -369,9 +386,7 @@ function commitAnswerState(
   const isSurvival = state.mode === "survival";
   const newCombo = isCorrect ? state.combo + 1 : 0;
   const roundMode = state.mode === "survival" ? "survival" : "speedrun";
-  const scoreGain = isCorrect
-    ? pointsFor(roundMode, state.combo, record.responseMs)
-    : 0;
+  const scoreGain = isCorrect ? pointsFor(roundMode, state.combo, record.responseMs) : 0;
   const lives = isSurvival && !isCorrect ? state.lives - 1 : state.lives;
 
   // ramp: every `every` correct answers deals `step` more questions
@@ -435,6 +450,23 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "navigate":
       return { ...state, screen: action.screen };
+
+    case "openSession":
+      return { ...state, screen: "session", historySessionId: action.sessionId };
+
+    case "openAdmin":
+      return { ...state, screen: "admin" };
+
+    case "openAdminUser":
+      return { ...state, screen: "adminUser", adminUserId: action.userId, adminSessionId: null };
+
+    case "openAdminSession":
+      return {
+        ...state,
+        screen: "adminSession",
+        adminUserId: action.userId,
+        adminSessionId: action.sessionId,
+      };
 
     case "openDeck":
       return {
@@ -548,7 +580,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           ...clearRoundFields(state),
           mode: "speedrun",
           deckId: "kanji-n5",
-          roundConfig: quizConfig(poolIds, action.kind),
+          roundConfig: quizConfig(poolIds, action.kind, "pack"),
         },
         action.now,
       );
@@ -574,14 +606,16 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       if (state.deckId === "kanji-n5") {
         const weak = weakKanjiIds(state.kanjiMastery, action.now);
         const poolIds =
-          weak.length > 0 ? weak : unlockedKanjiIdsByLevels(buildPacks(state.packSize), kanjiLevels(state));
+          weak.length > 0
+            ? weak
+            : unlockedKanjiIdsByLevels(buildPacks(state.packSize), kanjiLevels(state));
         if (poolIds.length === 0) return state;
         return freshRound(
           {
             ...clearRoundFields(state),
             mode: "speedrun",
             deckId: "kanji-n5",
-            roundConfig: quizConfig(poolIds, "mixed"),
+            roundConfig: quizConfig(poolIds, "mixed", "weak"),
           },
           action.now,
         );
@@ -594,7 +628,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
             ...clearRoundFields(state),
             mode: "speedrun",
             deckId: "vocab-opposites",
-            roundConfig: quizConfig(poolIds, null),
+            roundConfig: quizConfig(poolIds, null, "weak"),
           },
           action.now,
         );
@@ -607,7 +641,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       );
       const poolIds = weakKana.length > 0 ? weakKana : kanaWeakPool(state);
       return freshRound(
-        { ...clearRoundFields(state), mode: "speedrun", roundConfig: quizConfig(poolIds, null) },
+        {
+          ...clearRoundFields(state),
+          mode: "speedrun",
+          roundConfig: quizConfig(poolIds, null, "weak"),
+        },
         action.now,
       );
     }
@@ -628,11 +666,19 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "saveCustomSet":
       return {
         ...state,
-        customSets: upsertCustomSet(state.customSets, action.name, state.customSelection, action.now),
+        customSets: upsertCustomSet(
+          state.customSets,
+          action.name,
+          state.customSelection,
+          action.now,
+        ),
       };
 
     case "renameCustomSet":
-      return { ...state, customSets: renameCustomSet(state.customSets, action.id, action.name, action.now) };
+      return {
+        ...state,
+        customSets: renameCustomSet(state.customSets, action.id, action.name, action.now),
+      };
 
     case "duplicateCustomSet":
       return { ...state, customSets: duplicateCustomSet(state.customSets, action.id, action.now) };
@@ -649,7 +695,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "startCustomLearn": {
       if (state.deckId !== "kanji-n5") return state;
       const explicit = action.ids !== undefined;
-      const ids = sanitizeKanjiIds(explicit ? action.ids ?? [] : state.customSelection);
+      const ids = sanitizeKanjiIds(explicit ? (action.ids ?? []) : state.customSelection);
       if (ids.length === 0) return state;
       return {
         ...clearRoundFields(state),
@@ -671,7 +717,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           mode: "speedrun",
           deckId: "kanji-n5",
           roundConfig: {
-            ...quizConfig(poolIds, action.kind),
+            ...quizConfig(poolIds, action.kind, "customSet"),
             targetCount: customSetTargetCount(poolIds.length),
             customSet: true,
           },
@@ -875,7 +921,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "tick": {
-      if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") return state;
+      if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards")
+        return state;
       if (state.roundStartedAt === null || state.roundEnded) return state;
       return { ...state, elapsedMs: Math.max(state.elapsedMs, action.now - state.roundStartedAt) };
     }

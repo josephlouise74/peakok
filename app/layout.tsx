@@ -68,7 +68,7 @@ export const viewport: Viewport = {
   ],
 };
 
-const THEME_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem("pekok-save-v1")||"{}");var t=s&&s.prefs&&s.prefs.theme||"system";var d=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}})()`;
+const THEME_SCRIPT = `(function(){try{var o=localStorage.getItem("pekok-owner-id");var k=o?"pekok-user:"+o+":save:v1":"pekok-save-v1";var s=JSON.parse(localStorage.getItem(k)||"{}");var t=s&&s.prefs&&s.prefs.theme||"system";var d=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light")}catch(e){document.documentElement.setAttribute("data-theme","light")}})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

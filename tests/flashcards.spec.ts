@@ -1,14 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { HIRAGANA_ENTRIES } from "../src/data/hiragana";
 import { KATAKANA_ENTRIES } from "../src/data/katakana";
+import { gotoApp } from "./helpers";
 
-const kanaByGlyph = new Map(
-  [...HIRAGANA_ENTRIES, ...KATAKANA_ENTRIES].map((e) => [e.kana, e]),
-);
+const kanaByGlyph = new Map([...HIRAGANA_ENTRIES, ...KATAKANA_ENTRIES].map((e) => [e.kana, e]));
 
 async function openFlashcardSetup(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: /Flashcards/ }).first().click();
+  await gotoApp(page);
+  await page
+    .getByRole("button", { name: /Flashcards/ })
+    .first()
+    .click();
   await expect(page.getByRole("heading", { name: "Flashcards" })).toBeVisible();
 }
 

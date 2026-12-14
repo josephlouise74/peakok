@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -53,3 +54,6 @@ node_modules/
 /graphify-out/
 /.codegraph/
 /*.bak
+
+# OAuth client secrets — never commit
+client_secret_*.json
