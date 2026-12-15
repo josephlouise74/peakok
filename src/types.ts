@@ -24,6 +24,7 @@ export type Screen =
   | "mistakes"
   | "account"
   | "multiplayer"
+  | "mpHistory"
   | "admin"
   | "adminUser"
   | "adminSession";

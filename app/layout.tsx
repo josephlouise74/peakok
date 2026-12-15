@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import { Inter, Noto_Sans_JP } from "next/font/google";
+import { AdSenseScript } from "../src/components/ads/AdSenseScript";
+import { AdConsent } from "../src/components/ads/AdConsent";
 import "./globals.css";
 
 const inter = Inter({
@@ -18,6 +19,7 @@ const notoSansJp = Noto_Sans_JP({
 
 const SITE_URL = "https://pekok-nihongo.vercel.app";
 const SITE_NAME = "Pekok Nihongo";
+const ADSENSE_CLIENT_ID = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID ?? "ca-pub-2163045877780738";
 const SITE_DESCRIPTION =
   "Learn Japanese with three decks — Hiragana, Katakana, and JLPT N5 Kanji — through study, speedrun, and survival modes.";
 
@@ -40,7 +42,7 @@ export const metadata: Metadata = {
   ],
   alternates: { canonical: "/" },
   other: {
-    "google-adsense-account": "ca-pub-2163045877780738",
+    "google-adsense-account": ADSENSE_CLIENT_ID,
   },
   openGraph: {
     title: SITE_NAME,
@@ -90,14 +92,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             }),
           }}
         />
-        <Script
-          id="adsense"
-          strategy="afterInteractive"
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2163045877780738"
-          crossOrigin="anonymous"
-        />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <AdSenseScript />
+        <AdConsent />
+      </body>
     </html>
   );
 }

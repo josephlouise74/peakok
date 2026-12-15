@@ -61,6 +61,8 @@ function backAction(state: AppState): AppAction {
     case "mistakes":
     case "account":
       return { type: "navigate", screen: "progress" };
+    case "mpHistory":
+      return { type: "navigate", screen: "history" };
     case "adminUser":
       return { type: "navigate", screen: "admin" };
     case "adminSession":
@@ -277,6 +279,18 @@ function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
               onClick={() => setOpen(false)}
             >
               JLPT N5 kanji list
+            </Link>
+          </div>
+          <div className="topbar__menu-sep" role="separator" />
+          <div className="topbar__menu-group" role="group" aria-label="Legal">
+            <span className="topbar__menu-label">Legal</span>
+            <Link
+              href="/privacy"
+              className="topbar__menu-item topbar__menu-item--link"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+            >
+              Privacy Policy
             </Link>
           </div>
         </div>

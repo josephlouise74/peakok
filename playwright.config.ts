@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { CONSENT_DENIED_STATE } from "./tests/storage-state";
 
 /**
  * PEAKOK is a Next.js static export (`output: "export"`). E2E tests run
@@ -29,6 +30,8 @@ export default defineConfig({
 
     /* Collect trace when retrying the failed test. */
     trace: "on-first-retry",
+    /* Deny ad consent up front so the cookie banner never intercepts clicks. */
+    storageState: CONSENT_DENIED_STATE,
   },
 
   /* Serve the static export. Requires `npm run build` first (or use

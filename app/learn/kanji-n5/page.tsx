@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  KANJI_CATEGORIES,
-  KANJI_N5,
-} from "../../../src/data/kanjiN5";
+import { KANJI_CATEGORIES, KANJI_N5 } from "../../../src/data/kanjiN5";
 import type { KanjiCategory, KanjiN5Entry, KanjiReading } from "../../../src/types";
 
 // the reference page lists only the 80 core JLPT Sensei N5 kanji;
@@ -39,7 +36,7 @@ function ReadingList({ readings }: { readings: readonly KanjiReading[] }) {
         <span key={reading.romaji}>
           {index > 0 && ", "}
           <span className="font-kana">{reading.kana}</span>{" "}
-          <span className="text-xs text-muted">({reading.romaji})</span>
+          <span className="text-muted text-xs">({reading.romaji})</span>
         </span>
       ))}
     </>
@@ -49,17 +46,22 @@ function ReadingList({ readings }: { readings: readonly KanjiReading[] }) {
 export default function KanjiN5Page() {
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-10">
-      <nav className="mb-6 text-sm text-muted">
+      <nav className="text-muted mb-6 text-sm">
         <Link href="/" className="text-accent hover:underline">
           ← Pekok Nihongo
+        </Link>
+        <span className="mx-2" aria-hidden="true">
+          ·
+        </span>
+        <Link href="/privacy" className="text-accent hover:underline">
+          Privacy Policy
         </Link>
       </nav>
 
       <h1 className="text-3xl font-bold">JLPT N5 Kanji List</h1>
-      <p className="mt-3 max-w-2xl text-muted">
-        All {N5_KANJI.length} kanji on the JLPT N5 syllabus, grouped by topic, with
-        onyomi (Chinese-derived) and kunyomi (native Japanese) readings plus an
-        example word for each.
+      <p className="text-muted mt-3 max-w-2xl">
+        All {N5_KANJI.length} kanji on the JLPT N5 syllabus, grouped by topic, with onyomi
+        (Chinese-derived) and kunyomi (native Japanese) readings plus an example word for each.
       </p>
 
       <nav className="mt-6 flex flex-wrap gap-2 text-sm">
@@ -67,7 +69,7 @@ export default function KanjiN5Page() {
           <a
             key={category}
             href={`#${category}`}
-            className="rounded-full border border-border bg-surface px-3 py-1 text-muted hover:text-foreground"
+            className="border-border bg-surface text-muted hover:text-foreground rounded-full border px-3 py-1"
           >
             {CATEGORY_LABELS[category]} ({getKanjiByCategory(category).length})
           </a>
@@ -81,14 +83,12 @@ export default function KanjiN5Page() {
           <section key={category} id={category} className="mt-10 scroll-mt-6">
             <h2 className="text-xl font-semibold">
               {CATEGORY_LABELS[category]}
-              <span className="ml-2 text-sm font-normal text-muted">
-                {entries.length} kanji
-              </span>
+              <span className="text-muted ml-2 text-sm font-normal">{entries.length} kanji</span>
             </h2>
-            <div className="mt-3 overflow-x-auto rounded-xl border border-border bg-surface">
+            <div className="border-border bg-surface mt-3 overflow-x-auto rounded-xl border">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border text-muted">
+                  <tr className="border-border text-muted border-b">
                     <th className="px-3 py-2 font-medium">Kanji</th>
                     <th className="px-3 py-2 font-medium">Meaning</th>
                     <th className="px-3 py-2 font-medium">On&apos;yomi</th>
@@ -100,7 +100,7 @@ export default function KanjiN5Page() {
                   {entries.map((entry) => (
                     <tr
                       key={entry.character}
-                      className="border-b border-border last:border-0 align-top"
+                      className="border-border border-b align-top last:border-0"
                     >
                       <td className="px-3 py-2">
                         <span className="font-kana text-xl">{entry.character}</span>
@@ -114,12 +114,8 @@ export default function KanjiN5Page() {
                       </td>
                       <td className="px-3 py-2">
                         <span className="font-kana">{entry.example.word}</span>{" "}
-                        <span className="font-kana text-muted">
-                          {entry.example.reading}
-                        </span>
-                        <span className="block text-xs text-muted">
-                          {entry.example.meaning}
-                        </span>
+                        <span className="font-kana text-muted">{entry.example.reading}</span>
+                        <span className="text-muted block text-xs">{entry.example.meaning}</span>
                       </td>
                     </tr>
                   ))}
@@ -133,7 +129,7 @@ export default function KanjiN5Page() {
       <p className="mt-10">
         <Link
           href="/"
-          className="inline-block rounded-lg bg-accent px-4 py-2 font-medium text-accent-foreground hover:opacity-90"
+          className="bg-accent text-accent-foreground inline-block rounded-lg px-4 py-2 font-medium hover:opacity-90"
         >
           Practice N5 Kanji →
         </Link>

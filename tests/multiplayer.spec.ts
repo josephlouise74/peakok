@@ -3,6 +3,7 @@ import { config as loadEnv } from "@dotenvx/dotenvx";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildMpQuestions } from "../src/game/mpQuestions";
 import { gotoApp } from "./helpers";
+import { CONSENT_DENIED_STATE } from "./storage-state";
 
 /**
  * Multiplayer E2E — real backend (rooms-api + Postgres + private Realtime).
@@ -144,7 +145,7 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
   }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
     // --- host: lobby → multiplayer home → create room ---
-    const hostCtx = await browser.newContext();
+    const hostCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
     const host = await hostCtx.newPage();
     await gotoApp(host);
     await host.getByRole("button", { name: /play with friends/i }).click();
@@ -165,7 +166,7 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
     expect(inviteText).not.toMatch(/passcode|token|key=/i);
 
     // --- guest: fresh context, opens invite deep link ---
-    const guestCtx = await browser.newContext();
+    const guestCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
     const guest = await guestCtx.newPage();
     await gotoApp(guest, `/?room=${code}`);
     // deep link lands on join view with room preview
@@ -224,9 +225,9 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
       testInfo.annotations.push({ type: "metric", description: `${k}=${v}ms` });
     };
 
-    const hostCtx = await browser.newContext();
+    const hostCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
     const host = await hostCtx.newPage();
-    const guestCtx = await browser.newContext();
+    const guestCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
     const guest = await guestCtx.newPage();
 
     // instrument the OBSERVER (guest): room_state reconciliation polls can be
