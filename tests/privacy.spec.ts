@@ -16,7 +16,7 @@ test.describe("privacy page", () => {
       "href",
       "https://www.google.com/settings/ads",
     );
-    await expect(page.getByRole("link", { name: /back to pekok nihongo/i })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: /back to Osup Nihongo/i })).toHaveAttribute(
       "href",
       "/",
     );

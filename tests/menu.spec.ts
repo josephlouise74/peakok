@@ -124,7 +124,7 @@ test.describe("three-dot menu — authenticated user", () => {
 });
 
 test.describe("admin navigation", () => {
-  test("admin opens dashboard from menu and returns via Back to Pekok", async ({ page }) => {
+  test("admin opens dashboard from menu and returns via Back to Osup", async ({ page }) => {
     test.setTimeout(60_000);
     await seedSession(page, { isAdmin: true });
     await page.route("**/functions/v1/admin-api", (route) =>
@@ -160,7 +160,7 @@ test.describe("admin navigation", () => {
       .poll(() => page.evaluate(() => window.localStorage.getItem("pekok-owner-id")))
       .toBe("e2e-user-1");
 
-    await page.getByRole("button", { name: /back to pekok/i }).click();
+    await page.getByRole("button", { name: /back to osup/i }).click();
     await expect(
       page.getByRole("heading", { name: /learn japanese, one deck at a time/i }),
     ).toBeVisible();

@@ -692,7 +692,7 @@ export function GameApp() {
             <span className="auth-loading__glyph font-kana" aria-hidden="true">
               あ
             </span>
-            <span className="auth-loading__label">Pekok Nihongo</span>
+            <span className="auth-loading__label">Osup Nihongo</span>
           </div>
         </div>
       ) : (

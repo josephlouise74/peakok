@@ -18,7 +18,7 @@ const notoSansJp = Noto_Sans_JP({
 });
 
 const SITE_URL = "https://pekok-nihongo.vercel.app";
-const SITE_NAME = "Pekok Nihongo";
+const SITE_NAME = "Osup Nihongo";
 const ADSENSE_CLIENT_ID = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID ?? "ca-pub-2163045877780738";
 const SITE_DESCRIPTION =
   "Learn Japanese with three decks — Hiragana, Katakana, and JLPT N5 Kanji — through study, speedrun, and survival modes.";

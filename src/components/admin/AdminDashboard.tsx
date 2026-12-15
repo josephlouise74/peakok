@@ -53,7 +53,7 @@ export function AdminDashboard({ dispatch, client }: AdminDashboardProps) {
         className="btn-secondary tactile admin-back"
         onClick={() => dispatch({ type: "exitToLobby" })}
       >
-        <ArrowLeft size={16} aria-hidden="true" /> Back to Pekok
+        <ArrowLeft size={16} aria-hidden="true" /> Back to Osup
       </button>
 
       <section className="lobby-hero">

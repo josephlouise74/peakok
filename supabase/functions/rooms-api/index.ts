@@ -1,4 +1,4 @@
-// rooms-api — backend for Pekok Nihongo multiplayer rooms.
+// rooms-api — backend for Osup Nihongo multiplayer rooms.
 //
 // Authorization model: every request carries the caller's Supabase JWT
 // (Google account OR anonymous multiplayer identity). The function re-verifies

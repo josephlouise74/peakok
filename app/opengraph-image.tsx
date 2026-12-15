@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 
 export const dynamic = "force-static";
 
-export const alt = "Pekok Nihongo — learn Japanese with hiragana, katakana, and JLPT N5 kanji";
+export const alt = "Osup Nihongo — learn Japanese with hiragana, katakana, and JLPT N5 kanji";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -23,7 +23,7 @@ export default function Image() {
       >
         <div style={{ display: "flex", alignItems: "baseline", gap: "24px" }}>
           <div style={{ fontSize: "96px", fontWeight: 800, color: "#171717", letterSpacing: "-2px" }}>
-            Pekok
+            Osup
           </div>
           <div style={{ fontSize: "96px", fontWeight: 300, color: "#f97316" }}>
             Nihongo

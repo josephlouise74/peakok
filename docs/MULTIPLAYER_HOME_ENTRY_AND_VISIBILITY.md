@@ -4,7 +4,7 @@
 
 `src/components/LobbyScreen.tsx` renders, in order:
 
-1. `.lobby-hero` — eyebrow "Pekok Nihongo", h1, lede.
+1. `.lobby-hero` — eyebrow "Osup Nihongo", h1, lede.
 2. `.deck-grid` — four `.deck-card`s (the primary learning entry points, each with mastery bar + best score).
 3. `.mode-card.lobby-flashcards` — "Flashcards".
 4. `.mode-card.lobby-multiplayer` — **"Play with friends"** (added this pass).

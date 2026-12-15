@@ -23,9 +23,9 @@
 
 ## Phase 1 — Admin/player navigation polish
 
-> **Status: COMPLETE (2026-12-15).** Admin Dashboard menu item (post-`useIsAdmin` resolution) + explicit "Back to Pekok" on the admin screen; `exitToLobby` reused; E2E in `tests/menu.spec.ts`.
+> **Status: COMPLETE (2026-12-15).** Admin Dashboard menu item (post-`useIsAdmin` resolution) + explicit "Back to Osup" on the admin screen; `exitToLobby` reused; E2E in `tests/menu.spec.ts`.
 
-- **Objective:** Implement `ADMIN_AND_PLAYER_EXPERIENCE_SPEC.md` — rename menu item to "Admin Dashboard", add "Back to Pekok" in admin screens, keep everything else identical.
+- **Objective:** Implement `ADMIN_AND_PLAYER_EXPERIENCE_SPEC.md` — rename menu item to "Admin Dashboard", add "Back to Osup" in admin screens, keep everything else identical.
 - **Prerequisites:** Phase 0 decisions on labels.
 - **Files:** `src/components/TopBar.tsx`, `src/components/admin/*` (back CTA), `app/components/GameApp.tsx` (only if new action needed — likely reuse `exitToLobby`), `app/globals.css`, `tests/*.spec.ts`.
 - **DB/Backend:** none.

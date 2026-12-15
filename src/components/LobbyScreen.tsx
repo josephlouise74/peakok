@@ -32,7 +32,7 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
   return (
     <main className="screen">
       <section className="lobby-hero">
-        <p className="eyebrow">Pekok Nihongo</p>
+        <p className="eyebrow">Osup Nihongo</p>
         <h1>Learn Japanese, one deck at a time</h1>
         <p className="lede">
           Study hiragana, katakana, and JLPT N5 kanji — then test yourself in speedrun and survival

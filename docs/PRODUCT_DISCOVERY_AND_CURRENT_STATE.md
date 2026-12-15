@@ -88,7 +88,7 @@ Local history: `src/game/history.ts` — sessions appended on round completion a
 1. Three-dot menu (`TopBar.tsx:193-206`) — item labeled **"Admin"** with `ShieldCheck` icon, only when `isAdmin === true`.
 2. `AccountScreen` (`AccountScreen.tsx:100-108`) — "Admin dashboard" button, same condition.
 
-**Admin exit today (Verified):** TopBar back arrow — `admin` → `exitToLobby`; `adminUser` → `admin`; `adminSession` → `adminUser`/`admin`. Escape key handled in `GameApp` keydown (~lines 534-559). No dedicated "Back to Pekok" label — it uses the generic back arrow and "Back to lobby" on the unauthorized gate.
+**Admin exit today (Verified):** TopBar back arrow — `admin` → `exitToLobby`; `adminUser` → `admin`; `adminSession` → `adminUser`/`admin`. Escape key handled in `GameApp` keydown (~lines 534-559). No dedicated "Back to Osup" label — it uses the generic back arrow and "Back to lobby" on the unauthorized gate.
 
 ## 6. Menu & navigation UX today — Verified
 
@@ -139,7 +139,7 @@ Project `wreywwcwmdqnyisnqnos`, Postgres 17.12, `ACTIVE_HEALTHY`, region ap-sout
 
 | Gap | Status |
 |---|---|
-| Admin label in menu is "Admin", not "Admin Dashboard"; no explicit "Back to Pekok" action (generic back arrow → lobby) | Verified — UX improvement target |
+| Admin label in menu is "Admin", not "Admin Dashboard"; no explicit "Back to Osup" action (generic back arrow → lobby) | Verified — UX improvement target |
 | No My Profile / Account entry in three-dot menu; account reachable only via Progress → Account | Verified — UX improvement target |
 | `isAdmin` is `null` while resolving; menu hides Admin item during resolution (correct), but there is no visual distinction between "not admin" and "still checking" | Verified |
 | Admin screens have no in-dashboard "return to game" CTA — only TopBar back | Verified |

@@ -29,7 +29,7 @@ export function KanaReferencePage({ script }: { script: KanaScript }) {
     <main className="mx-auto w-full max-w-3xl px-4 py-10">
       <nav className="text-muted mb-6 text-sm">
         <Link href="/" className="text-accent hover:underline">
-          ← Pekok Nihongo
+          ← Osup Nihongo
         </Link>
         <span className="mx-2" aria-hidden="true">
           ·

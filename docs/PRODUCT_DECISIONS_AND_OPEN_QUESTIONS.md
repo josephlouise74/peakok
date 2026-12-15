@@ -15,7 +15,7 @@ Labels: **Confirmed** / **Recommended** / **Alternative** / **Decision required*
 | A1 | Admin account (`josephlouisedeleon22@gmail.com` / `6cc30ee3-…`) is a full player AND admin — same account, no role switch | Confirmed |
 | A2 | Admin Dashboard is a navigation destination, not an identity/role change | Confirmed |
 | A3 | Admin entry visible only after trusted role resolution; Edge Function remains authoritative | Confirmed + Verified implemented |
-| A4 | Clear "Back to Pekok"/return-to-game action | Confirmed (needs UI addition) |
+| A4 | Clear "Back to Osup"/return-to-game action | Confirmed (needs UI addition) |
 | A5 | Documentation package complete before any implementation | Confirmed (this package) |
 | A6 | Static-export compatibility for all future work | Confirmed constraint |
 
@@ -24,7 +24,7 @@ Labels: **Confirmed** / **Recommended** / **Alternative** / **Decision required*
 | # | Decision | Recommendation | Rationale | Alternatives |
 |---|---|---|---|---|
 | B1 | Admin menu label | `Admin Dashboard` | Unambiguous vs player settings | `Admin` (current — too vague) |
-| B2 | Admin return action | `Back to Pekok` button in admin screens + existing back arrow | Explicit, matches brief language | Only back arrow (current) |
+| B2 | Admin return action | `Back to Osup` button in admin screens + existing back arrow | Explicit, matches brief language | Only back arrow (current) |
 | B3 | Profile naming | `My Profile` | Distinct from Progress/Admin; matches content | `Account` (current label) |
 | B4 | Profile location | Three-dot menu ACCOUNT group + keep Progress→Account path | Discoverable, single destination | Header avatar chip |
 | B5 | Multiplayer MVP direction | Private friends room, competitive | Matches brief, smallest realtime surface | Coop/classroom (deferred) |

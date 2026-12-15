@@ -25,7 +25,7 @@ The designated administrator (`josephlouisedeleon22@gmail.com`, Supabase Auth UU
 
 ```mermaid
 flowchart LR
-    subgraph Player["Normal Pekok Nihongo (player area)"]
+    subgraph Player["Normal Osup Nihongo (player area)"]
         L[lobby]
         D[deck / study]
         G[quiz / survival / typer / flashcards]
@@ -39,7 +39,7 @@ flowchart LR
     end
     L -->|menu: Admin Dashboard| AD
     P --> A
-    AD -->|Back to Pekok| L
+    AD -->|Back to Osup| L
     AU -->|back| AD
     AS -->|back| AU
     A -.->|isAdmin only| AD
@@ -81,7 +81,7 @@ All admin data flows through `admin-api` Edge Function — **Verified** the func
 |---|---|---|
 | Admin item visibility | Show **only** when `useIsAdmin` resolves `true`. While `null` (loading) and when `false`, hide — **do not render a disabled placeholder** | Verified current behavior; Recommended keep |
 | Direct access to `screen: "admin"` by non-admin | GameApp gate renders "Not available / Administrator access is required" + "Back to lobby" — already implemented | Verified `GameApp.tsx:660-682` |
-| Return to game | Recommended: dedicated `Back to Pekok` button inside admin screens **in addition to** the TopBar back arrow (which already works). Dispatch `exitToLobby` (lands on lobby = normal gameplay) — no reload | Recommended |
+| Return to game | Recommended: dedicated `Back to Osup` button inside admin screens **in addition to** the TopBar back arrow (which already works). Dispatch `exitToLobby` (lands on lobby = normal gameplay) — no reload | Recommended |
 | Browser refresh while on admin screen | `screen` is in-memory reducer state → refresh returns to `lobby`. **Accepted** (consistent with every other screen today). Document, don't fix | Verified behavior |
 | Browser back/forward | No history entries per screen (no router) — back button exits the app/previous page. Same as today | Verified |
 | Session expiry while in admin area | `admin-api` returns 401/403 → components show error state; user can still navigate back to player area; re-auth via AuthModal on next sign-in need | Recommended; consistent with existing error surfaces |
@@ -111,7 +111,7 @@ Data boundary:              Postgres RLS → owner policies; admin tables servic
 - [x] Admin signs in via Google → lands in lobby, full gameplay available, no redirect to admin area.
 - [x] Three-dot menu shows `Admin Dashboard` only after `isAdmin === true` resolves; never for normal users or guests.
 - [x] Selecting it navigates to `screen: "admin"` without reload, sign-out, or session change.
-- [x] Admin dashboard shows a `Back to Pekok` action returning to lobby/gameplay.
+- [x] Admin dashboard shows a `Back to Osup` action returning to lobby/gameplay.
 - [x] Admin can play a full round before and after visiting the dashboard; progress/history accumulate normally.
 - [x] Admin appears in Admin Users table and can open their own profile.
 - [x] After refresh/re-login, role resolves again from `admin_users` (no client-side caching of the role).

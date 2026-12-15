@@ -48,7 +48,7 @@ Full product-planning documentation package produced after read-only discovery o
 - `docs/PRODUCT_IMPLEMENTATION_ROADMAP.md` — 9 phases with dependencies, files, DB/backend/UI/security/tests/acceptance per phase.
 - `docs/PRODUCT_DECISIONS_AND_OPEN_QUESTIONS.md` — confirmed requirements, recommended defaults, 15 open decisions, deferred items, unknowns to verify.
 
-**Key verified findings:** admin infra fully deployed and working (admin_users row confirmed, admin-api live, RLS verified); current menu has "Admin" item + AccountScreen button but no "Admin Dashboard" label or explicit "Back to Pekok"; no My Profile menu entry exists (account reachable via Progress only); zero Realtime usage today; production DB has all 6 expected tables.
+**Key verified findings:** admin infra fully deployed and working (admin_users row confirmed, admin-api live, RLS verified); current menu has "Admin" item + AccountScreen button but no "Admin Dashboard" label or explicit "Back to Osup"; no My Profile menu entry exists (account reachable via Progress only); zero Realtime usage today; production DB has all 6 expected tables.
 
 **Next step (requires user authorization):** resolve open decisions in `PRODUCT_DECISIONS_AND_OPEN_QUESTIONS.md` §C, then begin Phase 1 (admin/player navigation) or Phase 2 (profile/menu) per `PRODUCT_IMPLEMENTATION_ROADMAP.md`.
 
@@ -421,7 +421,7 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 **Phase 1 — admin/player navigation:**
 
 - `src/components/TopBar.tsx`: menu regrouped — Account group now holds My Profile, Progress, Admin Dashboard (admins only, after `useIsAdmin` resolves; never flashed early); Preferences (sound + theme segmented); References (3 learn links). No new reducer actions — existing `openAdmin`/`exitToLobby` reused.
-- `src/components/admin/AdminDashboard.tsx`: explicit "Back to Pekok" button (`.admin-back`, matches existing admin sub-screens) dispatching `exitToLobby` → lobby. TopBar back arrow retained.
+- `src/components/admin/AdminDashboard.tsx`: explicit "Back to Osup" button (`.admin-back`, matches existing admin sub-screens) dispatching `exitToLobby` → lobby. TopBar back arrow retained.
 - Security unchanged: `useIsAdmin` is UI hint only; `admin-api` re-verifies JWT + `admin_users` per request; no sign-out/role change/reload on navigation (same SPA screen switch).
 
 **Phase 2 — My Profile + menu UX:**
@@ -434,7 +434,7 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 
 **Tests:**
 
-- New `tests/menu.spec.ts` (6 tests): guest menu structure/no-admin, guest My Profile, theme switch, normal-user profile identity/no-admin, admin menu→dashboard→Back to Pekok→reload persistence, admin retains full player access. Supabase REST/functions mocked (same pattern as `auth.spec.ts`).
+- New `tests/menu.spec.ts` (6 tests): guest menu structure/no-admin, guest My Profile, theme switch, normal-user profile identity/no-admin, admin menu→dashboard→Back to Osup→reload persistence, admin retains full player access. Supabase REST/functions mocked (same pattern as `auth.spec.ts`).
 - `tests/history.spec.ts`: updated Account→My Profile selector.
 
 **Verification:** `npm run verify` PASS (lint + typecheck + 156 unit tests) · `npm run build` PASS (static export, 13 routes) · `npx playwright test --project=chromium --workers=2` **61/61 PASS**.

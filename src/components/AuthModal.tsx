@@ -87,7 +87,7 @@ function AuthModalBody({ configured, onDismiss }: { configured: boolean; onDismi
       </DialogPrimitive.Close>
 
       <div className="auth-dialog__brand">
-        <span className="eyebrow">Pekok Nihongo</span>
+        <span className="eyebrow">Osup Nihongo</span>
         <DialogPrimitive.Title className="auth-dialog__title">
           Your Japanese learning journey starts here.
         </DialogPrimitive.Title>

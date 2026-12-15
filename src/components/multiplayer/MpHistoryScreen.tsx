@@ -777,10 +777,10 @@ export function MpHistoryScreen({
     if (!d) return;
     const me = d.match.me;
     const rank = me?.rank != null ? `, rank #${me.rank}` : "";
-    const text = `I scored ${(me?.score ?? 0).toLocaleString()} pts${rank} in match #${d.match.matchIndex} of "${d.room?.name ?? "a room"}" on Pekok Nihongo.`;
+    const text = `I scored ${(me?.score ?? 0).toLocaleString()} pts${rank} in match #${d.match.matchIndex} of "${d.room?.name ?? "a room"}" on Osup Nihongo.`;
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
-        await navigator.share({ title: "Pekok Nihongo — match result", text });
+        await navigator.share({ title: "Osup Nihongo — match result", text });
         return;
       } catch {
         // cancelled — fall through to clipboard

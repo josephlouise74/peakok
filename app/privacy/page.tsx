@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
-    "How Pekok Nihongo handles your data: local progress storage, optional accounts, cookies, and Google AdSense advertising.",
+    "How Osup Nihongo handles your data: local progress storage, optional accounts, cookies, and Google AdSense advertising.",
   alternates: { canonical: "/privacy" },
 };
 
@@ -27,7 +27,7 @@ export default function PrivacyPage() {
     <main className="mx-auto w-full max-w-3xl px-4 py-10">
       <nav className="text-muted mb-6 text-sm">
         <Link href="/" className="text-accent hover:underline">
-          ← Pekok Nihongo
+          ← Osup Nihongo
         </Link>
       </nav>
 
@@ -36,7 +36,7 @@ export default function PrivacyPage() {
 
       <Section title="Who we are">
         <p>
-          Pekok Nihongo ({SITE_URL}) is a free Japanese-learning web app covering hiragana,
+          Osup Nihongo ({SITE_URL}) is a free Japanese-learning web app covering hiragana,
           katakana, and JLPT N5 kanji. This policy explains what data the app handles and how
           advertising works on the site.
         </p>
@@ -172,7 +172,7 @@ export default function PrivacyPage() {
           href="/"
           className="bg-accent text-accent-foreground inline-block rounded-lg px-4 py-2 font-medium hover:opacity-90"
         >
-          Back to Pekok Nihongo
+          Back to Osup Nihongo
         </Link>
       </p>
     </main>

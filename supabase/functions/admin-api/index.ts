@@ -1,4 +1,4 @@
-// admin-api — privileged read-only backend for the Pekok Nihongo admin
+// admin-api — privileged read-only backend for the Osup Nihongo admin
 // dashboard. Runs with the service-role key (server-side only) and re-verifies
 // the caller's JWT + admin_users assignment on EVERY request. The browser
 // never sees the service key; the publishable client just calls

@@ -639,7 +639,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     try {
       const raw = await mpApi<Record<string, unknown>>(identity.client, {
         action: "create_room",
-        name: roomName || "Pekok room",
+        name: roomName || "Osup room",
         displayName: joinName || undefined,
         passcode: passcode || undefined,
         deckId: createDeck,
@@ -847,7 +847,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     const r = roomRef.current;
     if (!r) return;
     const url = inviteUrl(r.code);
-    const title = `Pekok Nihongo — ${r.name}`;
+    const title = `Osup Nihongo — ${r.name}`;
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({ title, text: `Join my room "${r.name}" (code ${r.code})`, url });
@@ -866,8 +866,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     const deck = r ? (getDeck(r.settings.deckId)?.name ?? r.settings.deckId) : "speedrun";
     const rank = standings.findIndex((p) => p.id === myPlayer?.id);
     const rankLabel = rank >= 0 ? `, rank #${rank + 1}` : "";
-    const text = `I scored ${score.toLocaleString()} pts${rankLabel} in a Pekok Nihongo multiplayer match (${m.questionCount} questions, ${deck}).`;
-    const title = "Pekok Nihongo — match result";
+    const text = `I scored ${score.toLocaleString()} pts${rankLabel} in a Osup Nihongo multiplayer match (${m.questionCount} questions, ${deck}).`;
+    const title = "Osup Nihongo — match result";
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({ title, text });
