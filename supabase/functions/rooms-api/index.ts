@@ -69,6 +69,9 @@ const ACTIONS = new Set([
   "end_match",
   "match_state",
   "rematch",
+  "my_matches",
+  "room_history",
+  "match_detail",
 ]);
 
 function json(body: unknown, status = 200): Response {
@@ -1724,6 +1727,298 @@ async function handleRematch(db: SupabaseClient, caller: Caller, body: Record<st
   return json({ room: freshRoom ? publicRoom(freshRoom) : null });
 }
 
+/* ----------------------------- match history ------------------------------ */
+// Read-only archive endpoints. Durable truth lives in multiplayer_matches /
+// multiplayer_match_players / multiplayer_match_answers — every rematch is a
+// new match row, so history is immutable by construction. Access is scoped to
+// participants: my_matches → caller's own match_players rows; room_history →
+// anyone who ever held a room_players row (including left/forfeited members);
+// match_detail → caller must have a match_players row for THAT match.
+
+const HISTORY_PAGE_MAX = 100;
+const HISTORY_MATCHES_MAX = 500;
+
+/** `.in()` chunking — PostgREST URL length limits make >~100 UUIDs unsafe. */
+async function selectIn<T>(
+  ids: string[],
+  run: (chunk: string[]) => PromiseLike<{ data: T[] | null }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await run(ids.slice(i, i + 100));
+    if (data) out.push(...data);
+  }
+  return out;
+}
+
+interface HistoryMe {
+  rank: number | null;
+  score: number;
+  correctCount: number;
+  answeredCount: number;
+  durationMs: number | null;
+  status: string;
+}
+
+function historyMe(row: Record<string, unknown> | undefined): HistoryMe | null {
+  if (!row) return null;
+  return {
+    rank: (row.rank as number | null) ?? null,
+    score: Number(row.score) || 0,
+    correctCount: Number(row.correct_count) || 0,
+    answeredCount: Number(row.answered_count) || 0,
+    durationMs: (row.duration_ms as number | null) ?? null,
+    status: String(row.status ?? ""),
+  };
+}
+
+/** My Match History: every match the caller participated in, newest first.
+ *  `before` is an opaque cursor — the previous page's oldest sort timestamp. */
+async function handleMyMatches(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+  if (!(await rateLimit(db, `my_matches:${caller.userId}`, 240, 60 * 60 * 1000))) {
+    return err("rate_limited", "Too many history requests — try again later", 429);
+  }
+  const limit = Math.min(
+    Math.max(Number(body.limit) || 50, 1),
+    HISTORY_PAGE_MAX,
+  );
+  const before = typeof body.before === "string" ? body.before : null;
+
+  const { data: mps } = await db
+    .from("multiplayer_match_players")
+    .select("match_id, score, correct_count, answered_count, duration_ms, rank, status")
+    .eq("user_id", caller.userId)
+    .order("created_at", { ascending: false })
+    .limit(HISTORY_MATCHES_MAX);
+  const mine = (mps ?? []) as Record<string, unknown>[];
+  if (mine.length === 0) return json({ matches: [], nextBefore: null });
+
+  const matchIds = [...new Set(mine.map((r) => String(r.match_id)))];
+  const matches = await selectIn<Record<string, unknown>>(matchIds, (chunk) =>
+    db
+      .from("multiplayer_matches")
+      .select(
+        "id, room_id, match_index, status, question_count, started_at, ended_at, settings_snapshot",
+      )
+      .in("id", chunk),
+  );
+  const matchById = new Map(matches.map((m) => [String(m.id), m]));
+
+  const roomIds = [...new Set(matches.map((m) => String(m.room_id)))];
+  const rooms = await selectIn<Record<string, unknown>>(roomIds, (chunk) =>
+    db.from("multiplayer_rooms").select("id, name, code, status").in("id", chunk),
+  );
+  const roomById = new Map(rooms.map((r) => [String(r.id), r]));
+
+  const countRows = await selectIn<Record<string, unknown>>(matchIds, (chunk) =>
+    db.from("multiplayer_match_players").select("match_id").in("match_id", chunk),
+  );
+  const playerCount = new Map<string, number>();
+  for (const r of countRows) {
+    const id = String(r.match_id);
+    playerCount.set(id, (playerCount.get(id) ?? 0) + 1);
+  }
+
+  const meByMatch = new Map(mine.map((r) => [String(r.match_id), r]));
+  const entries = matchIds
+    .map((id) => {
+      const m = matchById.get(id);
+      if (!m) return null;
+      const room = roomById.get(String(m.room_id));
+      const sortAt = String(m.ended_at ?? m.started_at);
+      const settings = (m.settings_snapshot ?? {}) as Record<string, unknown>;
+      return {
+        matchId: id,
+        matchIndex: Number(m.match_index) || 1,
+        roomId: String(m.room_id),
+        roomName: String(room?.name ?? "Room"),
+        roomCode: String(room?.code ?? ""),
+        roomStatus: String(room?.status ?? ""),
+        status: String(m.status),
+        startedAt: String(m.started_at),
+        endedAt: (m.ended_at as string | null) ?? null,
+        questionCount: Number(m.question_count) || 0,
+        deckId: typeof settings.deckId === "string" ? settings.deckId : null,
+        playerCount: playerCount.get(id) ?? 0,
+        me: historyMe(meByMatch.get(id)),
+        sortAt,
+      };
+    })
+    .filter((e): e is NonNullable<typeof e> => e !== null)
+    .sort((a, b) => b.sortAt.localeCompare(a.sortAt));
+
+  const filtered = before ? entries.filter((e) => e.sortAt < before) : entries;
+  const page = filtered.slice(0, limit);
+  const nextBefore = filtered.length > limit ? page[page.length - 1].sortAt : null;
+  return json({
+    matches: page.map((e) => {
+      const { sortAt, ...rest } = e;
+      void sortAt;
+      return rest;
+    }),
+    nextBefore,
+  });
+}
+
+/** Room History: persistent archive of every match played in a room.
+ *  Accessible to anyone who ever held a room_players row — past members keep
+ *  archive access after leaving; non-members get 403 regardless of room id. */
+async function handleRoomHistory(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+  if (!(await rateLimit(db, `room_history:${caller.userId}`, 240, 60 * 60 * 1000))) {
+    return err("rate_limited", "Too many history requests — try again later", 429);
+  }
+  const roomId = String(body.roomId ?? "");
+  if (!isUuid(roomId)) return err("bad_request", "roomId must be a UUID");
+
+  const { data: everMember } = await db
+    .from("multiplayer_room_players")
+    .select("id")
+    .eq("room_id", roomId)
+    .eq("user_id", caller.userId)
+    .limit(1);
+  if (!everMember || everMember.length === 0) {
+    return err("not_a_member", "You are not in this room", 403);
+  }
+
+  const room = await getRoom(db, roomId);
+  if (!room) return err("not_found", "Room not found", 404);
+  const swept = await sweepRoom(db, room);
+
+  const { data: matchRows } = await db
+    .from("multiplayer_matches")
+    .select("id, match_index, status, question_count, started_at, ended_at, settings_snapshot")
+    .eq("room_id", roomId)
+    .order("match_index", { ascending: true });
+  const matches = matchRows ?? [];
+
+  const matchIds = matches.map((m) => String(m.id));
+  const mpRows = matchIds.length
+    ? await selectIn<Record<string, unknown>>(matchIds, (chunk) =>
+        db
+          .from("multiplayer_match_players")
+          .select(
+            "match_id, user_id, display_name, score, correct_count, answered_count, duration_ms, rank, status, finished_at",
+          )
+          .in("match_id", chunk),
+      )
+    : [];
+  const byMatch = new Map<string, Record<string, unknown>[]>();
+  const participants = new Set<string>();
+  for (const p of mpRows) {
+    const mid = String(p.match_id);
+    const list = byMatch.get(mid) ?? [];
+    list.push(p);
+    byMatch.set(mid, list);
+    participants.add(String(p.user_id));
+  }
+
+  const matchList = matches.map((m) => {
+    const players = (byMatch.get(String(m.id)) ?? []).sort((a, b) => {
+      const ra = (a.rank as number | null) ?? 999;
+      const rb = (b.rank as number | null) ?? 999;
+      if (ra !== rb) return ra - rb;
+      return (Number(b.score) || 0) - (Number(a.score) || 0);
+    });
+    const settings = (m.settings_snapshot ?? {}) as Record<string, unknown>;
+    return {
+      matchId: String(m.id),
+      matchIndex: Number(m.match_index) || 1,
+      status: String(m.status),
+      startedAt: String(m.started_at),
+      endedAt: (m.ended_at as string | null) ?? null,
+      questionCount: Number(m.question_count) || 0,
+      deckId: typeof settings.deckId === "string" ? settings.deckId : null,
+      playerCount: players.length,
+      me: historyMe(players.find((p) => p.user_id === caller.userId)),
+      standings: players.map((p) => ({
+        id: String(p.id ?? ""),
+        match_id: p.match_id as string | undefined,
+        user_id: (p.user_id as string | undefined) ?? undefined,
+        display_name: p.display_name as string | undefined,
+        displayName: p.display_name as string | undefined,
+        score: Number(p.score) || 0,
+        correct_count: Number(p.correct_count) || 0,
+        answered_count: Number(p.answered_count) || 0,
+        duration_ms: (p.duration_ms as number | null) ?? null,
+        rank: (p.rank as number | null) ?? null,
+        status: String(p.status ?? ""),
+        finished_at: (p.finished_at as string | null) ?? null,
+      })),
+    };
+  });
+
+  const lastMatchAt = matchList.reduce<string | null>(
+    (acc, m) => (m.endedAt && (!acc || m.endedAt > acc) ? m.endedAt : acc),
+    null,
+  );
+  return json({
+    room: {
+      id: swept.id,
+      name: swept.name,
+      code: swept.code,
+      status: swept.status,
+      createdAt: swept.created_at,
+      settings: swept.settings,
+    },
+    stats: {
+      totalMatches: matchList.length,
+      totalParticipants: participants.size,
+      lastMatchAt,
+    },
+    matches: matchList,
+  });
+}
+
+/** Match Details: full standings + per-question review for ONE match.
+ *  Participant-only — a room member who didn't play that match gets 403. */
+async function handleMatchDetail(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+  if (!(await rateLimit(db, `match_detail:${caller.userId}`, 240, 60 * 60 * 1000))) {
+    return err("rate_limited", "Too many history requests — try again later", 429);
+  }
+  const matchId = String(body.matchId ?? "");
+  if (!isUuid(matchId)) return err("bad_request", "matchId must be a UUID");
+
+  const { data: match } = await db
+    .from("multiplayer_matches")
+    .select("*")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (!match) return err("not_found", "Match not found", 404);
+
+  const { data: meRow } = await db
+    .from("multiplayer_match_players")
+    .select("*")
+    .eq("match_id", matchId)
+    .eq("user_id", caller.userId)
+    .maybeSingle();
+  if (!meRow) {
+    return err("not_a_participant", "You did not play in this match", 403);
+  }
+
+  const room = await getRoom(db, String(match.room_id));
+  const players = await standings(db, matchId);
+  const m = match as MatchRow;
+  return json({
+    match: {
+      id: m.id,
+      status: m.status,
+      matchIndex: Number(m.match_index) || 1,
+      seed: m.questions ? null : m.seed,
+      questionCount: m.question_count,
+      startedAt: m.started_at,
+      endedAt: m.ended_at,
+      settings: m.settings_snapshot,
+      questions: m.questions ?? null,
+      standings: players,
+      me: meRow,
+      review: m.status === "completed" ? await buildMatchReview(db, m) : null,
+    },
+    room: room
+      ? { id: room.id, name: room.name, code: room.code, status: room.status }
+      : null,
+  });
+}
+
 /* ---------------------------------- router ------------------------------- */
 
 Deno.serve(async (req) => {
@@ -1774,6 +2069,12 @@ Deno.serve(async (req) => {
         return await handleMatchState(db, caller, body);
       case "rematch":
         return await handleRematch(db, caller, body);
+      case "my_matches":
+        return await handleMyMatches(db, caller, body);
+      case "room_history":
+        return await handleRoomHistory(db, caller, body);
+      case "match_detail":
+        return await handleMatchDetail(db, caller, body);
       case "end_match":
         return await handleFinishMatch(db, caller, body);
       default:

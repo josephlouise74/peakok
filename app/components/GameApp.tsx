@@ -23,6 +23,7 @@ import {
   MultiplayerScreen,
   type MpAnswerRecord,
 } from "../../src/components/multiplayer/MultiplayerScreen";
+import { MpHistoryScreen } from "../../src/components/multiplayer/MpHistoryScreen";
 import { AuthModal } from "../../src/components/AuthModal";
 import { TopBar } from "../../src/components/TopBar";
 import { AdminDashboard } from "../../src/components/admin/AdminDashboard";
@@ -629,6 +630,7 @@ export function GameApp() {
         state.screen === "mistakes" ||
         state.screen === "account" ||
         state.screen === "multiplayer" ||
+        state.screen === "mpHistory" ||
         state.screen === "admin" ||
         state.screen === "adminUser" ||
         state.screen === "adminSession"
@@ -640,7 +642,7 @@ export function GameApp() {
               state.screen === "multiplayer" ||
               state.screen === "admin"
               ? { type: "exitToLobby" }
-              : state.screen === "session"
+              : state.screen === "session" || state.screen === "mpHistory"
                 ? { type: "navigate", screen: "history" }
                 : state.screen === "adminUser"
                   ? { type: "navigate", screen: "admin" }
@@ -734,6 +736,17 @@ export function GameApp() {
                   loading: authLoading,
                 }}
                 onMpAnswers={handleMpAnswers}
+              />
+            )}
+            {state.screen === "mpHistory" && (
+              <MpHistoryScreen
+                dispatch={dispatch}
+                auth={{
+                  user,
+                  client: supabaseClient,
+                  configured: authConfigured,
+                  loading: authLoading,
+                }}
               />
             )}
             {state.screen === "account" && (

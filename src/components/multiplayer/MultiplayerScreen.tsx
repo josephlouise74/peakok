@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Crown,
+  History,
   LogOut,
   Play,
   RefreshCw,
@@ -39,6 +40,7 @@ import {
   type MpRoomState,
 } from "../../game/mpApi";
 import { getMpIdentity, type MpIdentity } from "../../game/mpSession";
+import { MpQuestionReview, MpStandingsList } from "./MpMatchResults";
 
 export interface MpAuth {
   user: { id: string } | null;
@@ -820,6 +822,16 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     }
   }
 
+  // hand the room id to the mpHistory screen via sessionStorage (consumed once)
+  function openRoomHistory(roomId: string) {
+    try {
+      window.sessionStorage.setItem("pekok-mp-history-room", roomId);
+    } catch {
+      // best-effort — history screen falls back to the matches list
+    }
+    dispatch({ type: "navigate", screen: "mpHistory" });
+  }
+
   function copyInvite() {
     const r = roomRef.current;
     if (!r) return;
@@ -1121,6 +1133,20 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
               <span className="mode-card__desc">Enter a room code or open an invite link.</span>
               <ChevronRight className="mode-card__chevron" size={20} aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              className="mode-card tactile"
+              onClick={() => dispatch({ type: "navigate", screen: "mpHistory" })}
+            >
+              <span className="mode-card__icon">
+                <History size={22} aria-hidden="true" />
+              </span>
+              <span className="mode-card__name">Match history</span>
+              <span className="mode-card__desc">
+                Your past matches, room archives, and question reviews.
+              </span>
+              <ChevronRight className="mode-card__chevron" size={20} aria-hidden="true" />
+            </button>
           </div>
           {recentRooms.length > 0 && (
             <section className="mp-recent" aria-label="Recent rooms">
@@ -1137,6 +1163,14 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                       disabled={!identity}
                     >
                       Rejoin
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost tactile"
+                      onClick={() => openRoomHistory(r.roomId)}
+                      disabled={!identity}
+                    >
+                      History
                     </button>
                   </li>
                 ))}
@@ -1491,7 +1525,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                         <button
                           key={i}
                           type="button"
-                          className={`mp-option tactile${isPending ? " mp-option--pending" : ""}`}
+                          className={`mp-option tactile${isPending ? "mp-option--pending" : ""}`}
                           onClick={() => void answer(i, Date.now())}
                           disabled={answering || pendingPick !== null}
                           aria-pressed={isPending}
@@ -1556,43 +1590,11 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
           {view === "results" && match && (
             <section className="mp-results">
               <h2>{match.status === "completed" ? "Match results" : "Match ended"}</h2>
-              <ol className="mp-results__list">
-                {[...(standings.length > 0 ? standings : (match.standings ?? []))]
-                  .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || b.score - a.score)
-                  .map((p, i) => (
-                    <li key={p.id} className={p.id === myPlayer?.id ? "is-self" : ""}>
-                      <span className="mp-rank">#{p.rank ?? i + 1}</span>
-                      <span className="mp-name">{p.displayName ?? p.display_name}</span>
-                      <span className="mp-score">{p.score.toLocaleString()} pts</span>
-                      <span className="mp-acc">
-                        {p.correct_count ?? 0}/{p.answered_count ?? 0}
-                      </span>
-                    </li>
-                  ))}
-              </ol>
-              {match.review && match.review.length > 0 && (
-                <section className="mp-review" aria-label="Question review">
-                  <h2>Question review</h2>
-                  <ol className="mp-review__list">
-                    {match.review.map((q) => (
-                      <li key={q.index} className="mp-review__item">
-                        <p className="mp-review__prompt font-kana">
-                          {q.index + 1}. {q.prompt}
-                        </p>
-                        <p className="mp-review__answer">Answer: {q.answerLabel ?? "—"}</p>
-                        <ul className="mp-review__picks">
-                          {q.picks.map((p, i) => (
-                            <li key={i} className={p.isCorrect ? "mp-correct" : "mp-wrong"}>
-                              {p.name}: {p.optionLabel}
-                              {p.isCorrect ? " ✓" : " ✗"}
-                            </li>
-                          ))}
-                        </ul>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              )}
+              <MpStandingsList
+                standings={standings.length > 0 ? standings : (match.standings ?? [])}
+                meId={myPlayer?.id}
+              />
+              {match.review && <MpQuestionReview review={match.review} />}
               <div className="mp-footer">
                 <button
                   type="button"

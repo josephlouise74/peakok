@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Swords } from "lucide-react";
 import type { AppAction, AppState } from "../types";
 import { loadHistory, type GameSessionRecord } from "../game/history";
 import {
@@ -34,6 +34,23 @@ export function HistoryScreen({ dispatch }: HistoryScreenProps) {
             : `${sessions.length} session${sessions.length === 1 ? "" : "s"} on this device.`}
         </p>
       </section>
+
+      <button
+        type="button"
+        className="history-mp-card tactile"
+        onClick={() => dispatch({ type: "navigate", screen: "mpHistory" })}
+      >
+        <span className="history-mp-card__icon" aria-hidden="true">
+          <Swords size={20} />
+        </span>
+        <span className="history-mp-card__main">
+          <span className="history-mp-card__title">Multiplayer matches</span>
+          <span className="history-mp-card__meta">
+            Room archives, past matches, and question reviews.
+          </span>
+        </span>
+        <ChevronRight size={18} aria-hidden="true" className="history-row__chevron" />
+      </button>
 
       {groups.map((group) => (
         <section key={group.day} className="history-day" aria-label={group.day}>

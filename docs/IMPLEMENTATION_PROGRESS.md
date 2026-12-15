@@ -1,5 +1,37 @@
 # PEAKOK Implementation Progress
 
+## Task: Multiplayer Match History, Room Archives & Responsive UX — 2026-12-15
+
+Three-level historical archive for multiplayer — **My Match History → Room History → Match Details** — backed by durable `multiplayer_matches` / `multiplayer_match_players` / `multiplayer_match_answers` records via three new `rooms-api` actions. No schema migration required; all tables/columns already existed.
+
+**Backend (`supabase/functions/rooms-api/index.ts`, deployed):**
+
+- `my_matches` — caller's matches across all rooms, newest first, cursor pagination (`before` = previous page's oldest sort timestamp, page size ≤100, hard cap 500 match rows).
+- `room_history` — full archive of every match in a room + stats (total matches, distinct participants, last match at). Access: anyone who ever held a `multiplayer_room_players` row (past members keep archive access).
+- `match_detail` — standings + per-question review for one match. Access: caller must have a `multiplayer_match_players` row for THAT match (403 otherwise); room members who didn't play get nothing.
+- All multiplayer tables remain service-role only — authorization lives in the Edge Function, not RLS (no client policies exist by design). Rate limits per action per user.
+
+**Frontend:**
+
+- `src/components/multiplayer/MpHistoryScreen.tsx` — the three views: searchable/filterable match list (all / wins / other placements, newest↔oldest toggle, "Load older matches" pagination, skeletons, empty + error-retry states), room archive timeline (Match #n, date, participants, caller's result, status badge, newest/oldest toggle, room stats), and match detail (match #, room link, date + duration, caller's rank/score/accuracy, final standings respecting stored `rank` with ties, full per-question review, Share result, prev/next match inside a room archive).
+- `src/components/multiplayer/MpMatchResults.tsx` — `MpStandingsList` + `MpQuestionReview` extracted so live results and history share ONE implementation (rank-respecting ordering, tie-safe).
+- `src/game/mpApi.ts` — history types + normalizers (`normalizeMyMatches`, `normalizeRoomArchive`, `normalizeMatchDetail`); `normalizeMatchPlayer` now preserves `duration_ms`.
+- Entry points: "Multiplayer matches" card on Session history (`HistoryScreen`), "Match history" mode card + per-room "History" button in multiplayer home/recent rooms (`MultiplayerScreen` via sessionStorage handoff).
+- `app/globals.css` — `.mp-hist-*` / `.mp-detail__*` / `.history-mp-card` styles; mobile timeline collapses to two columns ≤30rem; grid `min-width:0` fixes for 320px overflow; reduced-motion respected.
+- `src/types.ts` + `GameApp.tsx` + `TopBar.tsx` — new `mpHistory` screen wired into navigation.
+
+**Verification:**
+
+- `npm run verify` PASS (lint clean, typecheck clean, 171 unit tests incl. new `src/game/mpApi.test.ts` normalizer tests).
+- `npm run build` PASS (static export).
+- API-level E2E (`scripts/e2e/mp-history-verify.mjs`, disposable anonymous users): two real matches via rematch in one room — `my_matches` returns both with correct `matchIndex` 2→1 ordering, `room_history` stats correct, `match_detail` returns standings + 20-question review for each match independently, outsider gets 403 on room/match detail and empty `my_matches`, bad UUID → 400. ALL CHECKS PASSED.
+- Playwright E2E `tests/mp-history.spec.ts` (chromium): full UI journey — play a 10-question match, walk history → room archive → match detail, verify standings/review, guest sees same archive.
+- Responsive: mocked-backend screenshots at 320/360/375/390/430/768/1024/1440 — zero horizontal overflow on all screens after the `min-width:0` grid fix; DOM audit confirms no clipped content and no sub-40px tap targets at 320px.
+
+**Deployment note:** `rooms-api` Edge Function redeployed to production (authorized). No DB migration was needed — history reads existing tables. Anonymous-auth rate limiting is the main testing constraint; E2E specs create disposable rooms and rely on natural expiry.
+
+---
+
 ## Task: Profile and Multiplayer Planning — Documentation Complete / Application Implementation Not Started — 2026-12-15 ✅ DOCS ONLY
 
 Full product-planning documentation package produced after read-only discovery of the repo and production Supabase. **No application code, database, configuration, deployment, dependency, or production data was modified.**

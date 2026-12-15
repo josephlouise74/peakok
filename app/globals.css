@@ -4625,3 +4625,446 @@ h2 {
   padding: 0.375rem 0.625rem;
   font-size: 0.875rem;
 }
+
+/* ---------- multiplayer match history ---------- */
+
+.mp-history {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+
+.mp-history .lobby-hero,
+.mp-history .mp-hist-controls,
+.mp-history .mp-hist-list,
+.mp-history .mp-hist-state,
+.mp-history .mp-results,
+.mp-history .mp-footer {
+  width: min(100%, 40rem);
+}
+
+.mp-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+}
+
+.mp-hist-controls {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.mp-hist-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.mp-hist-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  outline: none;
+}
+
+.mp-hist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.mp-hist-chips--end {
+  justify-content: flex-end;
+}
+
+.mp-hist-chip {
+  min-height: 44px;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mp-hist-chip.is-active {
+  border-color: var(--accent-button);
+  background: var(--accent-button);
+  color: var(--accent-foreground);
+}
+
+.mp-hist-list {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mp-hist-card {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-bottom-width: 3px;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.mp-hist-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.mp-hist-card__room {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-hist-card__room:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.mp-hist-card__room:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.mp-hist-card__code {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.mp-hist-badge {
+  flex-shrink: 0;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mp-hist-badge--done {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.mp-hist-card__meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.mp-hist-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mp-hist-card__me {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.mp-hist-card__me svg {
+  color: var(--accent-text);
+}
+
+.mp-hist-card__cta {
+  min-height: 44px;
+}
+
+.mp-hist-timeline {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  width: 100%;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-bottom-width: 3px;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mp-hist-timeline__num {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mp-hist-timeline__meta,
+.mp-hist-timeline__result {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.mp-hist-timeline__result {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-self: end;
+}
+
+.mp-hist-timeline__result svg {
+  color: var(--accent-text);
+}
+
+.mp-hist-timeline > svg {
+  color: var(--muted);
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.mp-hist-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.mp-hist-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.mp-hist-skel {
+  height: 5.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: linear-gradient(
+    90deg,
+    var(--surface) 25%,
+    var(--surface-raised) 50%,
+    var(--surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: mp-hist-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes mp-hist-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.mp-hist-state {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+  padding: 2rem 1rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.mp-detail__me {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  width: min(100%, 40rem);
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+}
+
+.mp-detail__me-rank {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--accent-text);
+}
+
+.mp-detail__me-stats {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.mp-detail__me-stats span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.mp-detail__roomlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  min-height: 44px;
+}
+
+/* entry point on the solo history screen */
+.history-mp-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(100%, 40rem);
+  margin: 0 auto 1.25rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-bottom-width: 3px;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-mp-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.history-mp-card__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.history-mp-card__title {
+  font-weight: 700;
+}
+
+.history-mp-card__meta {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* long player names must not break standings rows on narrow screens */
+.mp-results__list .mp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 30rem) {
+  .mp-hist-timeline {
+    grid-template-columns: 1fr auto;
+  }
+
+  .mp-hist-timeline__num {
+    grid-column: 1;
+  }
+
+  .mp-hist-timeline__meta {
+    grid-column: 1;
+  }
+
+  .mp-hist-timeline__result {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .mp-hist-timeline > svg {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+
+  .mp-hist-badge {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-hist-skel {
+    animation: none;
+  }
+}
+
+/* prev/next match navigation on historical match details */
+.mp-footer--wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+
+.mp-hist-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.mp-hist-nav .btn-ghost {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* grid children must be allowed to shrink below min-content — long player
+   names / unbreakable tokens were forcing .mp-results ~170px wider than the
+   viewport on 320px screens */
+.mp-results > * {
+  min-width: 0;
+}
+
+.mp-review__item,
+.mp-review__picks li,
+.mp-results__list li {
+  min-width: 0;
+}
+
+.mp-review__picks li {
+  overflow-wrap: anywhere;
+}
+
+.mp-hist-timeline > * {
+  min-width: 0;
+}
