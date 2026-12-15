@@ -18,13 +18,13 @@
 
 ## 2. Supabase Realtime options — compared (docs-checked)
 
-| Feature | What it does | Fit for PEKOK rooms |
-|---|---|---|
-| **Broadcast** | Ephemeral pub/sub messages on a channel; supports `ack`, optional self-echo, optional replay on private channels | **Recommended** for answers, score ticks, lobby events, countdowns |
-| **Presence** | Shared ephemeral state (who's online, custom keys like ready/status) | **Recommended** for lobby member list + disconnect detection |
-| **Postgres Changes** | CDC stream of table writes | **Not recommended for live match events** — write-per-answer would be costly and leaky; useful only if we later want lobby state mirrored from DB |
-| **Edge Functions** | Server-side privileged logic | **Recommended** for room create/join/passcode/start/result-submission (same pattern as `admin-api`) |
-| **Postgres + RLS** | Durable state | **Recommended** for rooms, membership, matches, results |
+| Feature              | What it does                                                                                                     | Fit for PEKOK rooms                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Broadcast**        | Ephemeral pub/sub messages on a channel; supports `ack`, optional self-echo, optional replay on private channels | **Recommended** for answers, score ticks, lobby events, countdowns                                                                                |
+| **Presence**         | Shared ephemeral state (who's online, custom keys like ready/status)                                             | **Recommended** for lobby member list + disconnect detection                                                                                      |
+| **Postgres Changes** | CDC stream of table writes                                                                                       | **Not recommended for live match events** — write-per-answer would be costly and leaky; useful only if we later want lobby state mirrored from DB |
+| **Edge Functions**   | Server-side privileged logic                                                                                     | **Recommended** for room create/join/passcode/start/result-submission (same pattern as `admin-api`)                                               |
+| **Postgres + RLS**   | Durable state                                                                                                    | **Recommended** for rooms, membership, matches, results                                                                                           |
 
 **Authorization for Realtime (docs-verified):** private channels (`<ref>-private:topic`) enforce RLS via policies on the `realtime.messages` table; public channels have no auth. Per docs, private channels require the project's "Allow public access" Realtime setting disabled, and channel authorization is cached per connection (refreshed on JWT change). **Implication:** room channels should be **private** with topic-scoped policies keyed to room membership — see data-model doc.
 
@@ -57,16 +57,16 @@ flowchart TB
 
 Mirror `admin-api` structure (single endpoint, discriminated `action`, allowlist, audit):
 
-| action | purpose |
-|---|---|
-| `create_room` | validate settings → insert room (hashed passcode) → return code |
-| `join_room` | validate code/passcode/capacity/rate-limit → create membership → return player token |
-| `leave_room` | mark member left; cancel room if empty |
-| `set_ready` / `start_match` | lobby state transitions (host-only for start) |
-| `end_match` | host early-end |
-| `submit_result` | validate + persist final scores → `game_sessions` for authed players |
-| `room_state` | reconnection resync (membership + match snapshot) |
-| `heartbeat`/presence assist | optional; presence may suffice |
+| action                      | purpose                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| `create_room`               | validate settings → insert room (hashed passcode) → return code                      |
+| `join_room`                 | validate code/passcode/capacity/rate-limit → create membership → return player token |
+| `leave_room`                | mark member left; cancel room if empty                                               |
+| `set_ready` / `start_match` | lobby state transitions (host-only for start)                                        |
+| `end_match`                 | host early-end                                                                       |
+| `submit_result`             | validate + persist final scores → `game_sessions` for authed players                 |
+| `room_state`                | reconnection resync (membership + match snapshot)                                    |
+| `heartbeat`/presence assist | optional; presence may suffice                                                       |
 
 Guests call it too — identity = anonymous session + player token, not `auth.uid()`. **Security note:** guest-authorized actions must be scoped by player token + membership row, never by trusting client-supplied user ids.
 
@@ -74,11 +74,11 @@ Guests call it too — identity = anonymous session + player token, not `auth.ui
 
 Options compared:
 
-| Model | Pros | Cons | Verdict |
-|---|---|---|---|
-| Client authoritative | Simplest | Any client can fake scores; unacceptable even for friends | Rejected |
-| Fully server authoritative | Strongest | Every answer = function call → latency + cost; poor game feel | Rejected for MVP |
-| **Hybrid: server seeds + validates; clients simulate deterministically** | Low latency; tampering bounded by server-side result validation; deterministic engine already exists | Requires careful determinism (seeded RNG, fixed question order) | **Recommended** |
+| Model                                                                    | Pros                                                                                                 | Cons                                                            | Verdict          |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------- |
+| Client authoritative                                                     | Simplest                                                                                             | Any client can fake scores; unacceptable even for friends       | Rejected         |
+| Fully server authoritative                                               | Strongest                                                                                            | Every answer = function call → latency + cost; poor game feel   | Rejected for MVP |
+| **Hybrid: server seeds + validates; clients simulate deterministically** | Low latency; tampering bounded by server-side result validation; deterministic engine already exists | Requires careful determinism (seeded RNG, fixed question order) | **Recommended**  |
 
 Hybrid rules:
 
@@ -146,14 +146,14 @@ sequenceDiagram
 
 ## 5. Limits & risks
 
-| Risk | Mitigation |
-|---|---|
-| Free-tier Realtime quotas/connections | Cap room size (8), idle expiry, document tier limits before launch |
-| Project auto-pauses | Existing known issue; rooms simply unavailable while paused — surface "multiplayer unavailable" not crash |
-| Private-channel RLS setup complexity | Requires `realtime.messages` policies + disabling public access — documented in data-model doc; test early (spike) |
-| Determinism of question builder | Must add seeded path to `buildQuestions`; unit-test same-seed→same-questions across clients |
-| Guest abuse | Rate limits on join/create; hashed passcodes; token-scoped membership |
-| Broadcast is ephemeral | Final truth always via `rooms-api` + Postgres; missed events healed by `room_state` resync |
+| Risk                                  | Mitigation                                                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Free-tier Realtime quotas/connections | Cap room size (8), idle expiry, document tier limits before launch                                                 |
+| Project auto-pauses                   | Existing known issue; rooms simply unavailable while paused — surface "multiplayer unavailable" not crash          |
+| Private-channel RLS setup complexity  | Requires `realtime.messages` policies + disabling public access — documented in data-model doc; test early (spike) |
+| Determinism of question builder       | Must add seeded path to `buildQuestions`; unit-test same-seed→same-questions across clients                        |
+| Guest abuse                           | Rate limits on join/create; hashed passcodes; token-scoped membership                                              |
+| Broadcast is ephemeral                | Final truth always via `rooms-api` + Postgres; missed events healed by `room_state` resync                         |
 
 ## 6. Phase 0 feasibility spike — Verified results (2026-12-15)
 
@@ -163,10 +163,10 @@ sequenceDiagram
 
 **Observed:**
 
-| Probe | Result |
-|---|---|
-| Public channel `broadcast` send/receive | ✅ Delivered between the two clients |
-| Public channel `presence` sync | ✅ Reached 2 tracked keys |
+| Probe                                                                      | Result                                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Public channel `broadcast` send/receive                                    | ✅ Delivered between the two clients                                                                    |
+| Public channel `presence` sync                                             | ✅ Reached 2 tracked keys                                                                               |
 | Private channel join (anon/publishable key, no `realtime.messages` policy) | ❌ `CHANNEL_ERROR` — `Unauthorized: You do not have permissions to read from this Channel topic …-priv` |
 
 **Conclusions:**
@@ -177,3 +177,21 @@ sequenceDiagram
 - Public channels remain usable only for non-sensitive lobbies; **not acceptable** for match state.
 
 **Deferred (unchanged):** free-tier Realtime quotas (U4), `buildQuestions` seeded-path check (U3), all multiplayer product decisions C2–C14.
+
+## 7. Implemented realtime delivery (2026-12-15, perf hardening)
+
+- Room channels are private topics named by `room_id`; membership is
+  enforced by `realtime.messages` RLS via `is_room_channel_member()`.
+- `rooms-api` emits `standings` (per accepted answer), `match_start`, and
+  `match_end` broadcasts **after the DB commit** through
+  `POST /realtime/v1/api/broadcast` (`EdgeRuntime.waitUntil`, fire-and-
+  forget). Payloads are sanitized public shapes only.
+- **Private broadcast auth:** the REST broadcast must carry a room
+  member's JWT — the service-role key is silently dropped by
+  `realtime.messages` authorization (verified live). The caller's token is
+  forwarded; tokenless internal paths skip broadcast and rely on the
+  `room_state` poll.
+- Clients apply `standings`/`match_end` monotonically via the payload `t`
+  timestamp; the 10 s `room_state` poll is reconciliation/fallback only.
+- Client-side broadcasts remain for `lobby` and as an idempotent fallback
+  for `match_start`/`match_end`; the client no longer broadcasts `standings`.

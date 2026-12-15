@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Layers } from "lucide-react";
+import { BarChart3, Layers, Swords } from "lucide-react";
 import { DECKS, getDeckEntries } from "../data/decks";
 import type { AppAction, AppState, DeckId, SaveData } from "../types";
 
@@ -84,31 +84,47 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
         })}
       </section>
 
-      <button
-        type="button"
-        className="mode-card tactile lobby-flashcards"
-        onClick={() => dispatch({ type: "openFlashcardSetup", from: "lobby" })}
-      >
-        <span className="mode-card__icon">
-          <Layers size={22} aria-hidden="true" />
-        </span>
-        <span className="mode-card__name">Flashcards</span>
-        <span className="mode-card__desc">
-          Flip, swipe, and grade yourself — mixed decks, type-to-check challenge.
-        </span>
-      </button>
+      <div className="lobby-actions">
+        <button
+          type="button"
+          className="mode-card tactile lobby-flashcards"
+          onClick={() => dispatch({ type: "openFlashcardSetup", from: "lobby" })}
+        >
+          <span className="mode-card__icon">
+            <Layers size={22} aria-hidden="true" />
+          </span>
+          <span className="mode-card__name">Flashcards</span>
+          <span className="mode-card__desc">
+            Flip, swipe, and grade yourself — mixed decks, type-to-check challenge.
+          </span>
+        </button>
 
-      <button
-        type="button"
-        className="mode-card tactile lobby-progress"
-        onClick={() => dispatch({ type: "navigate", screen: "progress" })}
-      >
-        <span className="mode-card__icon">
-          <BarChart3 size={22} aria-hidden="true" />
-        </span>
-        <span className="mode-card__name">Progress</span>
-        <span className="mode-card__desc">Session history, streaks, and mistakes to review.</span>
-      </button>
+        <button
+          type="button"
+          className="mode-card tactile lobby-multiplayer"
+          onClick={() => dispatch({ type: "navigate", screen: "multiplayer" })}
+        >
+          <span className="mode-card__icon">
+            <Swords size={22} aria-hidden="true" />
+          </span>
+          <span className="mode-card__name">Play with friends</span>
+          <span className="mode-card__desc">
+            Create a private room and race together — no accounts needed.
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="mode-card tactile lobby-progress"
+          onClick={() => dispatch({ type: "navigate", screen: "progress" })}
+        >
+          <span className="mode-card__icon">
+            <BarChart3 size={22} aria-hidden="true" />
+          </span>
+          <span className="mode-card__name">Progress</span>
+          <span className="mode-card__desc">Session history, streaks, and mistakes to review.</span>
+        </button>
+      </div>
 
       <p className="lobby-hint">
         {MODE_LABELS.speedrun} — answer as many as you can. {MODE_LABELS.survival} — 3 hearts,

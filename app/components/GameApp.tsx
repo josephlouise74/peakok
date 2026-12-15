@@ -79,6 +79,17 @@ export function GameApp() {
     stateRef.current = state;
   }, [state]);
 
+  // multiplayer invite deep link: ?room=CODE opens the multiplayer screen;
+  // MultiplayerScreen itself previews/joins from there
+  const inviteHandled = useRef(false);
+  useEffect(() => {
+    if (inviteHandled.current || !hydrated) return;
+    const code = new URLSearchParams(window.location.search).get("room");
+    if (!code || !/^[A-Za-z2-9]{8}$/i.test(code)) return;
+    inviteHandled.current = true;
+    baseDispatch({ type: "navigate", screen: "multiplayer" });
+  }, [hydrated]);
+
   // auth + cloud sync — single authoritative source via useAuthUser
   const {
     user,

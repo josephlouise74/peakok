@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isMpDeckId, type MpDeckId } from "./mpQuestions";
+import {
+  isMpDeckId,
+  normalizeMpQuestions,
+  type MpDeckId,
+  type MpPublicQuestion,
+} from "./mpQuestions";
 
 /**
  * Typed client for the rooms-api Edge Function.
@@ -60,11 +65,15 @@ export interface MpMatchPlayer {
 export interface MpMatchInfo {
   id: string;
   status: string;
-  seed: string;
+  /** Null for server-driven matches — the generation seed is secret and the
+   *  client renders `questions` instead. Only legacy matches expose a seed. */
+  seed: string | null;
   questionCount: number;
   startedAt: string;
   endedAt: string | null;
   settings: MpRoomSettings;
+  /** Server-sanitized question payloads (no answers). Null for legacy matches. */
+  questions?: MpPublicQuestion[] | null;
   standings?: MpMatchPlayer[];
   me?: MpMatchPlayer | null;
 }
@@ -181,7 +190,7 @@ export function normalizeMatch(raw: Record<string, unknown>): MpMatchInfo {
   return {
     id: String(raw.id),
     status: String(raw.status),
-    seed: String(raw.seed),
+    seed: raw.seed == null ? null : String(raw.seed),
     questionCount: Number(raw.questionCount) || 20,
     startedAt: String(raw.startedAt),
     endedAt: (raw.endedAt as string | null) ?? null,
@@ -191,6 +200,7 @@ export function normalizeMatch(raw: Record<string, unknown>): MpMatchInfo {
       questionCount: Number(settings.questionCount) || 20,
       maxPlayers: Number(settings.maxPlayers) || 4,
     },
+    questions: normalizeMpQuestions(raw.questions) ?? null,
     standings: Array.isArray(raw.standings)
       ? (raw.standings as Record<string, unknown>[]).map(normalizeMatchPlayer)
       : undefined,

@@ -1850,6 +1850,10 @@ h2 {
   .deck-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+
+  .lobby-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 480px) {
@@ -2448,8 +2452,15 @@ h2 {
 
 /* ---------- flashcards ---------- */
 
-.lobby-flashcards {
+.lobby-actions {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 1.25rem;
   margin-top: 1.25rem;
+}
+
+.lobby-actions .mode-card {
+  margin-top: 0;
   width: 100%;
 }
 
@@ -3425,8 +3436,8 @@ h2 {
     gap: 0.75rem;
   }
 
-  .lobby-flashcards,
-  .lobby-progress {
+  .lobby-actions {
+    gap: 0.75rem;
     margin-top: 0.75rem;
   }
 
@@ -4103,6 +4114,25 @@ h2 {
   margin: 0 auto;
 }
 
+.mp-footer {
+  display: grid;
+  gap: 0.625rem;
+  width: min(100%, 34rem);
+  margin: 1.5rem auto 0;
+}
+
+.mp-actions .mode-card {
+  position: relative;
+}
+
+.mode-card__chevron {
+  position: absolute;
+  top: 50%;
+  right: 1rem;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+
 .mp-form {
   display: grid;
   gap: 1rem;
@@ -4210,6 +4240,10 @@ h2 {
   word-break: break-all;
 }
 
+.mp-lobby .lobby-hint code {
+  word-break: break-all;
+}
+
 .mp-match {
   display: grid;
   gap: 1rem;
@@ -4237,9 +4271,10 @@ h2 {
 }
 
 .mp-question__prompt {
-  font-size: 2.5rem;
+  font-size: clamp(1.75rem, 7vw, 2.5rem);
   font-weight: 800;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .mp-question__hint {
@@ -4275,6 +4310,43 @@ h2 {
 
 .mp-option:hover:not(:disabled) {
   border-color: var(--accent);
+}
+
+/* local acknowledgement while submit_answer is in flight — optimistic UI
+   only; correctness is never implied by this state */
+.mp-option--pending {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.mp-option--pending:disabled {
+  cursor: progress;
+  opacity: 1;
+}
+
+.mp-option__text {
+  display: block;
+}
+
+.mp-option__checking {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.mp-options[aria-busy="true"] .mp-option:not(.mp-option--pending):disabled {
+  opacity: 0.55;
+}
+
+.mp-pending {
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  opacity: 0.75;
+  text-align: center;
 }
 
 .mp-feedback {
@@ -4332,6 +4404,17 @@ h2 {
 .mp-standings li.is-self {
   font-weight: 800;
   color: var(--accent-text);
+}
+
+.mp-standing__meta {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.mp-standings li.is-self .mp-standing__meta {
+  color: inherit;
+  opacity: 0.8;
 }
 
 .mp-results {

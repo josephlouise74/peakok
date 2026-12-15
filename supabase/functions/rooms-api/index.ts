@@ -15,6 +15,12 @@
 // docs/MULTIPLAYER_DATA_MODEL_AND_SECURITY.md.
 
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
+// Generated bundle of src/game/mpQuestions.ts (+ decks data) — lets the
+// server rebuild the canonical question sequence and validate answers
+// without trusting the client. Regenerate: npx esbuild src/game/mpQuestions.ts
+//   --bundle --format=esm --platform=neutral \
+//   --outfile=supabase/functions/rooms-api/mp-engine.js
+import { buildMpQuestions, isMpDeckId, resolveMpQuestionCount } from "./mp-engine.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -37,6 +43,7 @@ const DISCONNECT_GRACE_MS = 120 * 1000; // C11
 const PASSCODE_MAX_FAILS = 5;
 const PASSCODE_LOCK_MS = 10 * 60 * 1000;
 const MAX_RESPONSE_MS = 120_000;
+const MIN_SCORE_MS = 250; // scoring floor — see submit_answer comment
 
 const DECK_IDS = new Set(["hiragana", "katakana", "kanji-n5", "vocab-opposites"]);
 const SPEEDRUN_COUNTS: Record<string, number> = {
@@ -143,6 +150,10 @@ async function rateLimit(
 interface Caller {
   userId: string;
   isAnonymous: boolean;
+  /** caller's access token — reused for private-channel broadcast auth so
+   *  server-emitted events pass the same realtime.messages RLS checks as a
+   *  client-side channel.send() would. */
+  token: string;
 }
 
 async function authenticate(req: Request, db: SupabaseClient): Promise<Caller | Response> {
@@ -150,7 +161,11 @@ async function authenticate(req: Request, db: SupabaseClient): Promise<Caller | 
   if (!token) return err("unauthorized", "Missing access token", 401);
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) return err("unauthorized", "Invalid or expired session", 401);
-  return { userId: data.user.id, isAnonymous: data.user.is_anonymous === true };
+  return {
+    userId: data.user.id,
+    isAnonymous: data.user.is_anonymous === true,
+    token,
+  };
 }
 
 interface RoomRow {
@@ -356,6 +371,29 @@ async function getMemberByUserId(db: SupabaseClient, roomId: string, userId: str
   return (data as MemberRow | null) ?? null;
 }
 
+interface MatchRow {
+  id: string;
+  status: string;
+  seed: string;
+  question_count: number;
+  started_at: string;
+  ended_at: string | null;
+  settings_snapshot: Record<string, unknown>;
+  answer_key?: AnswerKeyEntry[] | null;
+  questions?: unknown;
+}
+
+interface AnswerKeyEntry {
+  /** canonical option index of the correct answer */
+  i: number;
+  /** display label of the correct answer (revealed after submission) */
+  label: string;
+  /** acceptable alternates (e.g. romaji variants) — informational */
+  accepted?: string[] | null;
+  /** number of options on this question */
+  options: number;
+}
+
 async function latestMatch(db: SupabaseClient, roomId: string) {
   const { data } = await db
     .from("multiplayer_matches")
@@ -364,15 +402,46 @@ async function latestMatch(db: SupabaseClient, roomId: string) {
     .order("match_index", { ascending: false })
     .limit(1)
     .maybeSingle();
-  return data as {
-    id: string;
-    status: string;
-    seed: string;
-    question_count: number;
-    started_at: string;
-    ended_at: string | null;
-    settings_snapshot: Record<string, unknown>;
-  } | null;
+  return (data as MatchRow | null) ?? null;
+}
+
+/** Strip a generated question down to what clients may see: prompt, hint,
+ *  speak, options, and display metadata — never answerIndex/answerLabel/
+ *  accepted/revealKana/freeTextAccepted. */
+function publicQuestion(q: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    itemId: q.itemId,
+    prompt: q.prompt,
+    options: Array.isArray(q.options) ? [...(q.options as unknown[])] : [],
+    itemLabel: q.itemLabel,
+  };
+  for (const k of ["promptHint", "speak", "kind", "listen", "originDeckId"] as const) {
+    if (q[k] !== undefined && q[k] !== null) out[k] = q[k];
+  }
+  return out;
+}
+
+/** Rebuild the canonical answer key for a match. Returns null when the
+ *  engine cannot reproduce the sequence (defensive — should not happen). */
+function matchAnswerKey(match: MatchRow): AnswerKeyEntry[] | null {
+  if (Array.isArray(match.answer_key) && match.answer_key.length > 0) {
+    return match.answer_key;
+  }
+  try {
+    const settings = match.settings_snapshot ?? {};
+    const deckId = String(settings.deckId ?? "hiragana");
+    if (!isMpDeckId(deckId)) return null;
+    const questions = buildMpQuestions(deckId, match.seed, match.question_count);
+    if (questions.length !== match.question_count) return null;
+    return questions.map((q) => ({
+      i: q.answerIndex,
+      label: q.answerLabel,
+      accepted: q.accepted ? [...q.accepted] : null,
+      options: q.options.length,
+    }));
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------- matches --------------------------------- */
@@ -406,6 +475,88 @@ function speedrunPoints(responseMs: number): number {
   return 100 + bonus;
 }
 
+/* ------------------------- server → client broadcast ---------------------- */
+// Live events are normally client-broadcast, but answer/match events are
+// emitted here AFTER the authoritative DB commit so peers update from the
+// server, not from the submitter's browser. Payloads must stay sanitized —
+// never include answer keys, passcodes, or PII.
+
+interface PublicStanding {
+  id: string;
+  room_player_id?: string;
+  user_id?: string;
+  display_name?: string;
+  score?: number;
+  correct_count?: number;
+  answered_count?: number;
+  duration_ms?: number | null;
+  rank?: number | null;
+  status?: string;
+  finished_at?: string | null;
+}
+
+function publicStandings(players: Record<string, unknown>[]): PublicStanding[] {
+  return players.map((p) => ({
+    id: String(p.id),
+    room_player_id: p.room_player_id as string | undefined,
+    user_id: p.user_id as string | undefined,
+    display_name: p.display_name as string | undefined,
+    score: Number(p.score) || 0,
+    correct_count: Number(p.correct_count) || 0,
+    answered_count: Number(p.answered_count) || 0,
+    duration_ms: (p.duration_ms as number | null) ?? null,
+    rank: (p.rank as number | null) ?? null,
+    status: p.status as string | undefined,
+    finished_at: (p.finished_at as string | null) ?? null,
+  }));
+}
+
+async function broadcastRoom(
+  roomId: string,
+  event: string,
+  payload: unknown,
+  callerToken: string,
+) {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  if (!supabaseUrl || !anonKey) return;
+  try {
+    // private:true + the CALLER's JWT: the realtime server authorizes the
+    // broadcast against realtime.messages RLS exactly like a client send —
+    // room members may broadcast to their own room topic. The service-role
+    // key does NOT pass this check on private channels.
+    await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        apikey: anonKey,
+        authorization: `Bearer ${callerToken}`,
+      },
+      body: JSON.stringify({
+        messages: [{ topic: roomId, event, payload, private: true }],
+      }),
+    });
+  } catch {
+    // best-effort — the 10s room_state poll remains the reconciliation path
+  }
+}
+
+/** Fire-and-forget broadcast: never delays the action's response. Falls back
+ *  to awaiting when the Edge runtime doesn't expose waitUntil. */
+function scheduleBroadcast(
+  roomId: string,
+  event: string,
+  payload: unknown,
+  callerToken: string,
+) {
+  const rt = (
+    globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }
+  ).EdgeRuntime;
+  const p = broadcastRoom(roomId, event, payload, callerToken);
+  if (rt?.waitUntil) rt.waitUntil(p);
+  else void p;
+}
+
 async function standings(db: SupabaseClient, matchId: string) {
   const { data } = await db
     .from("multiplayer_match_players")
@@ -417,7 +568,11 @@ async function standings(db: SupabaseClient, matchId: string) {
   return data ?? [];
 }
 
-async function finalizeMatch(db: SupabaseClient, matchId: string) {
+async function finalizeMatch(
+  db: SupabaseClient,
+  matchId: string,
+  callerToken?: string,
+) {
   const { data: match } = await db
     .from("multiplayer_matches")
     .select("*")
@@ -498,6 +653,22 @@ async function finalizeMatch(db: SupabaseClient, matchId: string) {
     .from("multiplayer_rooms")
     .update({ status: "completed", updated_at: endedAt })
     .eq("id", match.room_id);
+
+  // server-authoritative match_end — peers get final standings + endedAt
+  // without waiting for the 10s poll or a client-side broadcast. Skipped
+  // for tokenless paths (lazy expiry sweep) — poll reconciles those.
+  if (callerToken) {
+    scheduleBroadcast(
+      match.room_id,
+      "match_end",
+      {
+        standings: publicStandings(sorted as unknown as Record<string, unknown>[]),
+        match: { id: matchId, status: "completed", endedAt },
+        t: endedAt,
+      },
+      callerToken,
+    );
+  }
 }
 
 /* --------------------------------- actions ------------------------------- */
@@ -746,11 +917,12 @@ async function handleRoomState(db: SupabaseClient, caller: Caller, body: Record<
     matchInfo = {
       id: match.id,
       status: match.status,
-      seed: match.seed,
+      seed: match.questions ? null : match.seed,
       questionCount: match.question_count,
       startedAt: match.started_at,
       endedAt: match.ended_at,
       settings: match.settings_snapshot,
+      questions: match.questions ?? null,
       standings: players,
       me: meRow ?? null,
     };
@@ -866,9 +1038,43 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
 
   const settings = room.settings as Record<string, unknown>;
   const deckId = String(settings.deckId ?? "hiragana");
-  const questionCount = Number(settings.questionCount) || SPEEDRUN_COUNTS[deckId] || 20;
-  const seed = randomSeed();
+  const questionCount = resolveMpQuestionCount(
+    isMpDeckId(deckId) ? deckId : "hiragana",
+    Number(settings.questionCount) || undefined,
+  );
+  // engineSeed is SECRET — it is the only input that reproduces the answer
+  // key, so it is stored on the match row but NEVER serialized to clients.
+  // publicSeed is unrelated cosmetic data safe to expose via publicRoom.
+  const engineSeed = randomSeed();
+  const publicSeed = randomSeed();
   const now = new Date();
+
+  // canonical answer key + sanitized question payloads — computed
+  // server-side. answer_key is NEVER sent to clients; questions strips
+  // answerIndex/answerLabel/accepted/revealKana so a modified client cannot
+  // reconstruct the key from the public seed + bundled deck data.
+  let builtQuestions: Record<string, unknown>[] | null = null;
+  let answerKey: AnswerKeyEntry[] | null = null;
+  try {
+    if (isMpDeckId(deckId)) {
+      const questions = buildMpQuestions(deckId, engineSeed, questionCount);
+      if (questions.length === questionCount) {
+        answerKey = questions.map((q) => ({
+          i: q.answerIndex,
+          label: q.answerLabel,
+          accepted: q.accepted ? [...q.accepted] : null,
+          options: q.options.length,
+        }));
+        builtQuestions = questions.map(publicQuestion);
+      }
+    }
+  } catch {
+    answerKey = null;
+    builtQuestions = null;
+  }
+  if (!answerKey || !builtQuestions) {
+    return err("engine_error", "Could not initialize match questions", 500);
+  }
 
   // idempotent: if a match already exists for this room+index, return it
   const { data: existing } = await db
@@ -881,9 +1087,11 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
     return json({
       match: {
         id: existing.id,
-        seed: existing.seed,
+        // seed only for legacy matches that predate server-driven questions
+        seed: existing.questions ? null : existing.seed,
         questionCount: existing.question_count,
         startedAt: existing.started_at,
+        questions: existing.questions ?? null,
       },
       room: publicRoom(room),
     });
@@ -894,10 +1102,12 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
     .insert({
       room_id: room.id,
       match_index: 1,
-      seed,
+      seed: engineSeed,
       status: "in_progress",
       settings_snapshot: settings,
       question_count: questionCount,
+      answer_key: answerKey,
+      questions: builtQuestions,
       started_at: now.toISOString(),
     })
     .select("*")
@@ -920,21 +1130,43 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
     .from("multiplayer_rooms")
     .update({
       status: "in_progress",
-      seed,
+      seed: publicSeed,
       starts_at: now.toISOString(),
       updated_at: now.toISOString(),
       expires_at: new Date(now.getTime() + MATCH_HARD_CAP_MS).toISOString(),
     })
     .eq("id", room.id);
 
+  // server-authoritative match_start — every member enters the match view
+  // with the same sanitized question set, even if the host's client broadcast
+  // is lost. Match payload mirrors the API response shape.
+  scheduleBroadcast(room.id, "match_start", {
+    match: {
+      id: match.id,
+      seed: null,
+      questionCount: match.question_count,
+      startedAt: match.started_at,
+      endedAt: null,
+      settings: match.settings_snapshot,
+      questions: builtQuestions,
+    },
+    t: now.toISOString(),
+  }, caller.token);
+
   return json({
     match: {
       id: match.id,
-      seed: match.seed,
+      seed: builtQuestions ? null : match.seed,
       questionCount: match.question_count,
       startedAt: match.started_at,
+      questions: builtQuestions,
     },
-    room: publicRoom({ ...room, status: "in_progress", seed, starts_at: now.toISOString() }),
+    room: publicRoom({
+      ...room,
+      status: "in_progress",
+      seed: publicSeed,
+      starts_at: now.toISOString(),
+    }),
   });
 }
 
@@ -955,11 +1187,12 @@ async function handleMatchState(db: SupabaseClient, caller: Caller, body: Record
     match: {
       id: match.id,
       status: match.status,
-      seed: match.seed,
+      seed: match.questions ? null : match.seed,
       questionCount: match.question_count,
       startedAt: match.started_at,
       endedAt: match.ended_at,
       settings: match.settings_snapshot,
+      questions: match.questions ?? null,
     },
     standings: players,
     me: meRow ?? null,
@@ -971,6 +1204,7 @@ async function handleSubmitAnswer(
   caller: Caller,
   body: Record<string, unknown>,
 ) {
+  const t0 = Date.now();
   const matchId = String(body.matchId ?? "");
   if (!isUuid(matchId)) return err("invalid_match", "Invalid match id");
 
@@ -982,14 +1216,18 @@ async function handleSubmitAnswer(
   if (!match) return err("not_found", "Match not found", 404);
   if (match.status !== "in_progress") return err("match_over", "Match is not in progress", 409);
 
-  // caller must be an active member of the match's room
-  const { data: room } = await db
-    .from("multiplayer_rooms")
-    .select("id")
-    .eq("id", match.room_id)
-    .maybeSingle();
-  if (!room) return err("not_found", "Room not found", 404);
-  const member = await getMember(db, match.room_id, caller.userId);
+  // membership + match entry are independent lookups — fetch in parallel.
+  // (The room row itself is not needed: room_players membership is the check.)
+  const [member, mpRow] = await Promise.all([
+    getMember(db, match.room_id, caller.userId),
+    db
+      .from("multiplayer_match_players")
+      .select("*")
+      .eq("match_id", matchId)
+      .eq("user_id", caller.userId)
+      .maybeSingle()
+      .then((r) => r.data as Record<string, unknown> | null),
+  ]);
   if (!member) return err("not_a_member", "You are not in this room", 403);
   // disconnected past grace → answers no longer accepted
   if (
@@ -998,33 +1236,23 @@ async function handleSubmitAnswer(
   ) {
     return err("disconnected", "Rejoin the room to continue", 409);
   }
-
-  const { data: mp } = await db
-    .from("multiplayer_match_players")
-    .select("*")
-    .eq("match_id", matchId)
-    .eq("user_id", caller.userId)
-    .maybeSingle();
+  const mp = mpRow as unknown as {
+    id: string;
+    answered_count: number;
+    correct_count: number;
+    score: number;
+    status: string;
+  } | null;
   if (!mp) return err("not_in_match", "You are not in this match", 403);
   if (mp.status !== "active") return err("not_active", "Your match entry is closed", 409);
 
   const qi = Number(body.questionIndex);
   const optionIndex =
     body.optionIndex === null || body.optionIndex === undefined ? null : Number(body.optionIndex);
-  const isCorrect = body.isCorrect === true;
   const responseMs = Math.round(Number(body.responseMs));
 
   if (!Number.isInteger(qi) || qi < 0 || qi >= match.question_count) {
     return err("invalid_question", "Invalid question index");
-  }
-  if (
-    optionIndex !== null &&
-    (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 7)
-  ) {
-    return err("invalid_option", "Invalid option index");
-  }
-  if (!Number.isFinite(responseMs) || responseMs < 0 || responseMs > MAX_RESPONSE_MS) {
-    return err("invalid_timing", "Invalid response time");
   }
   // sequential answering: questionIndex must equal answered_count
   if (qi !== mp.answered_count) {
@@ -1035,8 +1263,29 @@ async function handleSubmitAnswer(
   if (elapsed < -30_000 || elapsed > MATCH_HARD_CAP_MS + 60_000) {
     return err("match_window", "Outside the match window", 409);
   }
+  if (!Number.isFinite(responseMs) || responseMs < 0 || responseMs > MAX_RESPONSE_MS) {
+    return err("invalid_timing", "Invalid response time");
+  }
 
-  const points = isCorrect ? speedrunPoints(responseMs) : 0;
+  // server-authoritative correctness: the client NEVER reports isCorrect —
+  // the canonical answer key (stored at match start, rebuilt from the seeded
+  // engine as fallback) decides. optionIndex null = timeout/skip.
+  const key = matchAnswerKey(match as MatchRow);
+  const expected = key?.[qi];
+  if (!expected) return err("engine_error", "Match question data unavailable", 500);
+  if (
+    optionIndex !== null &&
+    (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= expected.options)
+  ) {
+    return err("invalid_option", "Invalid option index");
+  }
+  const isCorrect = optionIndex !== null && optionIndex === expected.i;
+  // floor for scoring: sub-250ms "answers" are treated as the floor so
+  // scripted instant-submitters cannot max the speed bonus (documented
+  // limitation — a modified client can still read the prompt and answer).
+  const scoreMs = Math.max(responseMs, MIN_SCORE_MS);
+
+  const points = isCorrect ? speedrunPoints(scoreMs) : 0;
   const { error: aErr } = await db.from("multiplayer_match_answers").insert({
     match_id: matchId,
     match_player_id: mp.id,
@@ -1055,24 +1304,27 @@ async function handleSubmitAnswer(
   const correct = mp.correct_count + (isCorrect ? 1 : 0);
   const score = mp.score + points;
   const finished = answered >= match.question_count;
-  const { data: updated } = await db
-    .from("multiplayer_match_players")
-    .update({
-      answered_count: answered,
-      correct_count: correct,
-      score,
-      status: finished ? "finished" : "active",
-      finished_at: finished ? new Date().toISOString() : null,
-    })
-    .eq("id", mp.id)
-    .select("*")
-    .single();
+  const nowIso = new Date().toISOString();
 
-  // room member status mirrors match progress
-  await db
-    .from("multiplayer_room_players")
-    .update({ status: finished ? "finished" : "active", last_seen_at: new Date().toISOString() })
-    .eq("id", member.id);
+  // player progress + room member mirror are independent writes — parallel.
+  const [{ data: updated }] = await Promise.all([
+    db
+      .from("multiplayer_match_players")
+      .update({
+        answered_count: answered,
+        correct_count: correct,
+        score,
+        status: finished ? "finished" : "active",
+        finished_at: finished ? nowIso : null,
+      })
+      .eq("id", mp.id)
+      .select("*")
+      .single(),
+    db
+      .from("multiplayer_room_players")
+      .update({ status: finished ? "finished" : "active", last_seen_at: nowIso })
+      .eq("id", member.id),
+  ]);
 
   // auto-complete when everyone active has finished
   if (finished) {
@@ -1081,15 +1333,34 @@ async function handleSubmitAnswer(
       .select("status")
       .eq("match_id", matchId);
     const pending = (all ?? []).filter((p) => p.status === "active").length;
-    if (pending === 0) await finalizeMatch(db, matchId);
+    if (pending === 0) await finalizeMatch(db, matchId, caller.token);
   }
 
   const board = await standings(db, matchId);
+
+  // broadcast AFTER commit — peers see live standings from the server, not
+  // from the submitter's client. Fire-and-forget; never blocks the response.
+  scheduleBroadcast(
+    match.room_id,
+    "standings",
+    {
+      standings: publicStandings(board as unknown as Record<string, unknown>[]),
+      matchId,
+      t: new Date().toISOString(),
+    },
+    caller.token,
+  );
+
   return json({
     ok: true,
     player: updated,
     finished,
     standings: board,
+    // authoritative verdict + reveal — safe to show after submission
+    isCorrect,
+    answerLabel: expected.label,
+    accepted: expected.accepted ?? null,
+    durationMs: Date.now() - t0,
   });
 }
 
@@ -1120,7 +1391,7 @@ async function handleFinishMatch(
   if (!mp) return err("not_in_match", "You are not in this match", 403);
 
   if (member.role === "host" && body.force === true) {
-    await finalizeMatch(db, matchId);
+    await finalizeMatch(db, matchId, caller.token);
     return json({ ok: true, completed: true });
   }
 
@@ -1138,7 +1409,8 @@ async function handleFinishMatch(
       .from("multiplayer_match_players")
       .select("status")
       .eq("match_id", matchId);
-    if ((all ?? []).every((p) => p.status !== "active")) await finalizeMatch(db, matchId);
+    if ((all ?? []).every((p) => p.status !== "active"))
+      await finalizeMatch(db, matchId, caller.token);
   }
   return json({ ok: true });
 }

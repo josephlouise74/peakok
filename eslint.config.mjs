@@ -39,6 +39,8 @@ const eslintConfig = defineConfig([
     ".playwright-mcp/**",
     "graphify-out/**",
     ".codegraph/**",
+    // Generated esbuild bundle for the rooms-api edge function:
+    "supabase/functions/rooms-api/mp-engine.js",
   ]),
 ]);
 

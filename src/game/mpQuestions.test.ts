@@ -6,7 +6,10 @@ import {
   MP_DECK_IDS,
   MP_SPEEDRUN_COUNT,
   mulberry32,
+  normalizeMpQuestions,
+  resolveMatchQuestions,
   resolveMpQuestionCount,
+  toMpPublicQuestion,
 } from "./mpQuestions";
 
 describe("mpQuestions", () => {
@@ -54,5 +57,48 @@ describe("mpQuestions", () => {
   it("hashSeed is stable", () => {
     expect(hashSeed("abc")).toBe(hashSeed("abc"));
     expect(hashSeed("abc")).not.toBe(hashSeed("abd"));
+  });
+});
+
+describe("server-driven questions", () => {
+  const full = buildMpQuestions("hiragana", "seed-1", 10);
+
+  it("toMpPublicQuestion strips every answer-bearing field", () => {
+    for (const q of full) {
+      const pub = toMpPublicQuestion(q);
+      expect(pub).not.toHaveProperty("answerIndex");
+      expect(pub).not.toHaveProperty("answerLabel");
+      expect(pub).not.toHaveProperty("accepted");
+      expect(pub).not.toHaveProperty("revealKana");
+      expect(pub).not.toHaveProperty("freeTextAccepted");
+      expect(pub.options.length).toBe(q.options.length);
+      expect(pub.prompt).toBe(q.prompt);
+    }
+  });
+
+  it("normalizeMpQuestions round-trips sanitized payloads and rejects junk", () => {
+    const raw = full.map(toMpPublicQuestion);
+    const parsed = normalizeMpQuestions(JSON.parse(JSON.stringify(raw)));
+    expect(parsed).toHaveLength(raw.length);
+    expect(parsed?.[0].options).toEqual(raw[0].options);
+    expect(normalizeMpQuestions(null)).toBeNull();
+    expect(normalizeMpQuestions([])).toBeNull();
+    expect(normalizeMpQuestions([{ prompt: 1, options: [] }])).toBeNull();
+    expect(normalizeMpQuestions([{ itemId: "x", prompt: "y", options: [1] }])).toBeNull();
+  });
+
+  it("resolveMatchQuestions prefers server questions, falls back to seed", () => {
+    const server = full.map(toMpPublicQuestion);
+    const src = {
+      questions: server,
+      seed: "seed-1",
+      questionCount: 10,
+      settings: { deckId: "hiragana" },
+    };
+    expect(resolveMatchQuestions(src)).toEqual(server);
+    // legacy match without server questions rebuilds deterministically
+    const legacy = resolveMatchQuestions({ ...src, questions: null });
+    expect(legacy.map((q) => q.prompt)).toEqual(full.map((q) => q.prompt));
+    expect(legacy[0]).not.toHaveProperty("answerIndex");
   });
 });

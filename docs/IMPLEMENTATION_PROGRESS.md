@@ -435,3 +435,75 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 **Verification:** `npm run verify` PASS (lint + typecheck + 163 unit tests incl. new `mpQuestions.test.ts` determinism suite) · `npm run build` PASS · rooms-api live-tested end-to-end earlier (create→join→start→answers→standings, passcode reject, ordering/dedupe) plus guest-name fallback smoke test.
 
 **Deferred/known gaps:** full Chromium E2E for mp flows (needs two-browser orchestration — covered by API-level tests instead); Google OAuth consent verification on prod (F1); reconnect/host-departure edge polish beyond server-side sweep+grace.
+
+---
+
+## Task: Multiplayer UX refinement, security hardening & E2E — COMPLETE (local, pending deploy)
+
+**Scope:** Phases 0–10 of the multiplayer refinement spec. No commit/push.
+
+**Security (server-authoritative):**
+
+- `supabase/functions/rooms-api/index.ts`: `submit_answer` no longer trusts client `isCorrect`/score/timing — the function bundles the canonical engine (`mp-engine.js`, esbuild of `src/game/mpQuestions.ts`) and validates against `multiplayer_matches.answer_key` (migration `0005`). `MIN_SCORE_MS=250` floor; returns server verdict + standings.
+- Migrations `0005_match_answer_key.sql` + `0006_match_questions.sql` applied to prod. At `start_match` the server stores sanitized public questions; `match.seed` is the secret engine seed and is withheld (`seed:null`) once `questions` exist; `rooms.seed`/`publicRoom.seed` uses an unrelated `publicSeed`.
+- **Deploy order at release:** ship site first, then `supabase functions deploy rooms-api` (deployed function is currently the compat build that still sends `seed` so the live old client keeps working).
+
+**Client:**
+
+- `src/game/mpQuestions.ts`: `MpPublicQuestion`, `toMpPublicQuestion`, `normalizeMpQuestions`, `resolveMatchQuestions` (server questions preferred, legacy seed fallback for pre-0006 matches).
+- `MultiplayerScreen.tsx`: consumes server verdict; on submit failure resyncs via `match_state` and never advances past an unrecorded question (fixes `out_of_order` desync); elapsed-match timer on server-clock offset; `MpMatchInfo.seed` is `string|null`.
+- `GameApp.tsx`: `?room=` deep link now routes to the multiplayer screen (was a real defect — nothing handled it).
+- `LobbyScreen.tsx` + `globals.css`: third "Play with friends" action card (Swords icon) between Flashcards and Progress; `.lobby-actions` is a 3-col grid ≥1024px, stacked full-width below, `grid-auto-rows:1fr` equalizes card heights.
+
+**Tests:**
+
+- `tests/multiplayer.spec.ts` (new): two-browser-context full workflow (invite link → preview → join → lobby → race → results) + node-side security matrix (auth, membership, passcode, capacity, host-only, forged verdict/timing, ordering/replay/post-completion, answer-leak scan, verdict cross-check). Both pass against the real backend.
+- `tests/lobby-layout.spec.ts`: updated for the 3-card action row; all 9 pass.
+- `mpQuestions.test.ts`: +sanitized-payload stripping cases (10 total).
+
+**Docs:** `MULTIPLAYER_UX_AND_SECURITY_AUDIT.md`, `MULTIPLAYER_HOME_ENTRY_AND_VISIBILITY.md`, `MULTIPLAYER_TESTING_AND_ANTI_CHEAT.md` (new).
+
+**Verification:** `npm run verify` PASS · `npm run build` PASS · chromium E2E suite PASS (see final report for counts) · Playwright MCP visual pass at 390px/1280px light+dark, zero horizontal overflow.
+
+**Remaining:** production deploy (site push + strict `rooms-api` deploy in that order); Google OAuth consent-screen check (carried over); residual cheat limits documented in `MULTIPLAYER_TESTING_AND_ANTI_CHEAT.md` §5.
+
+**Test-environment follow-up (same task):**
+
+- Staging impossible: org at free-tier 2-project limit (MCP `create_project` rejected), no Docker for local stack. Tests stay on prod with strict isolation (disposable rooms + `leave_room` cleanup + expiry).
+- Dedicated test account created directly in `auth.users`/`auth.identities` via Supabase MCP SQL: `pekok-mp-e2e@pekok-nihongo.dev` (email+password, confirmed). Creds stored dotenvx-encrypted as `MP_E2E_EMAIL`/`MP_E2E_PASSWORD` in `.env.local`.
+- `tests/multiplayer.spec.ts`: added `accountClient()` (signInWithPassword) + third test — account joins via code, plays a full match to completion, and a `game_sessions` `game_mode='multiplayer'` history row with rank is verified via owner-RLS PostgREST. Env loading switched to `@dotenvx/dotenvx` so encrypted values decrypt. All 3 multiplayer tests pass.
+- Note: app UI offers only Google/email-OTP, so the password account is exercised at API level; browser workflow test remains anonymous guests (the primary guest path).
+
+---
+
+## Task: Multiplayer performance optimization & realtime hardening — COMPLETE (local, pending deploy)
+
+**Scope:** answer-selection latency + peer-update delivery, per the performance spec. No commit/push.
+
+**Backend (`rooms-api`, deployed):**
+
+- `handleSubmitAnswer`: removed redundant `multiplayer_rooms` select; `getMember` + `match_players` fetch parallelized; `match_players` + `room_players` updates parallelized (~10 → ~6 sequential RTs). Response now includes server-measured `durationMs`.
+- Server-side post-commit Realtime broadcasts via `POST /realtime/v1/api/broadcast`: `standings` per accepted answer, `match_start` on start, `match_end` (standings + endedAt) in `finalizeMatch`. Fire-and-forget via `EdgeRuntime.waitUntil`.
+- **Key finding:** private-channel broadcasts must authenticate as a room member — the service-role key is silently dropped by `realtime.messages` RLS. `broadcastRoom` sends with the **caller's JWT** + anon key (caller is always a member). Tokenless paths (lazy-expiry sweep) skip broadcast; poll reconciles.
+- Client `standings` broadcast removed (server is single source); `match_start`/`match_end` client sends kept as idempotent fallback.
+
+**Client (`MultiplayerScreen` + `globals.css`):**
+
+- `pendingPick` state set synchronously on click: accent highlight + "Checking…" + `aria-pressed`/`aria-busy`/`role=status`; correctness shown only after the server verdict. Options disable during submission (dup-tap safe with `submittedRef`).
+- Error path unchanged: resync via `match_state`, same question stays, buttons re-enable.
+- Feedback beat 650 → 500 ms.
+- Standings/match_end handlers ignore events older than last applied server `t` (ordering guard).
+- Live standings show `score pts · answered/total` per player.
+
+**Measured (prod, disposable rooms):**
+
+- `submit_answer` p50 ~943 → **~620 ms**, p95 ~1824 → **~1507 ms** (n=20, `mp-perf-probe.mjs`).
+- E2E: click→pending **39 ms**; click→feedback 867–1264 ms; peer standings **871 ms with room_state polls aborted** (realtime proof) + captured broadcast frame.
+
+**Tests:** `tests/multiplayer.spec.ts` +1 test (pending-state latency, rapid-tap ignore, poll-blocked realtime proof via `routeWebSocket` + `page.route`). All 4 multiplayer specs pass on chromium.
+
+**Docs:** `MULTIPLAYER_PERFORMANCE_AUDIT.md` (baseline + after), `MULTIPLAYER_ANSWER_INTERACTION_UX.md` (new state machine), this file.
+
+**React decisions:** no new memoization — profiling showed the cost was network, not render; the match view is a single screen with small lists. `pendingPick` is urgent interaction state via plain `useState` (no Transition). `useOptimistic` deliberately not used — it would risk implying correctness before the verdict.
+
+**Remaining:** same staging limitation; `auth.getUser()` per request retained; answer insert + player update remain separate statements (23505 + poll reconcile).

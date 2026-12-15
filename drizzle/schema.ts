@@ -198,6 +198,12 @@ export const multiplayerMatches = pgTable(
     status: text("status").notNull().default("in_progress"),
     settingsSnapshot: jsonb("settings_snapshot").notNull().default({}),
     questionCount: integer("question_count").notNull(),
+    /** Server-computed canonical answers [{i: answerIndex, label, accepted}]
+     *  — never exposed to clients; used to validate submit_answer. */
+    answerKey: jsonb("answer_key"),
+    /** Sanitized question payloads (prompts/options only, no answers) served
+     *  to clients — the client never rebuilds questions from the seed. */
+    questions: jsonb("questions"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
   },
