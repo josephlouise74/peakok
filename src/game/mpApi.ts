@@ -69,6 +69,8 @@ export interface MpReviewPick {
   optionIndex: number | null;
   optionLabel: string;
   isCorrect: boolean;
+  /** true when this pick belongs to the caller (match_detail / room_state) */
+  isSelf?: boolean;
   responseMs: number;
 }
 
@@ -403,5 +405,159 @@ export function normalizeMatchDetail(raw: Record<string, unknown>): MpMatchDetai
           status: String(room.status ?? ""),
         }
       : null,
+  };
+}
+
+/* --------------------- progress stats & mistakes -------------------------- */
+
+/** Aggregate counters shared by the overall stats and per-deck breakdowns.
+ *  Ratio fields are null when their denominator is zero — never fabricated. */
+export interface MpStatsAggregate {
+  matches: number;
+  wins: number;
+  podiums: number;
+  winRate: number | null;
+  avgScore: number | null;
+  bestScore: number;
+  avgRank: number | null;
+  totalCorrect: number;
+  totalAnswered: number;
+  accuracy: number | null;
+  questionsAvailable: number;
+}
+
+export interface MpStats extends MpStatsAggregate {
+  roomsPlayed: number;
+}
+
+export interface MpDeckStats extends MpStatsAggregate {
+  deckId: string;
+}
+
+export interface MpStatsTrendPoint {
+  endedAt: string;
+  score: number;
+  rank: number | null;
+  correct: number;
+  answered: number;
+  deckId: string;
+}
+
+export interface MpMyStatsResponse {
+  stats: MpStats | null;
+  byDeck: MpDeckStats[];
+  trend: MpStatsTrendPoint[];
+}
+
+/** One grouped learning item the caller missed across completed matches.
+ *  Self-contained: carries everything needed to build a practice question. */
+export interface MpMistakeItem {
+  key: string;
+  deckId: string;
+  itemId: string;
+  itemLabel: string;
+  kind: string | null;
+  prompt: string;
+  promptHint: string | null;
+  speak: string | null;
+  options: string[];
+  answerIndex: number;
+  answerLabel: string | null;
+  chosenLabel: string | null;
+  missCount: number;
+  lastMissedAt: string;
+  lastMatchId: string;
+  roomName: string;
+  roomCode: string;
+}
+
+export interface MpMyMistakesResponse {
+  mistakes: MpMistakeItem[];
+  total: number;
+}
+
+function numOr(v: unknown, fallback = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function numOrNull(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeStatsAggregate(raw: Record<string, unknown>): MpStatsAggregate {
+  return {
+    matches: numOr(raw.matches),
+    wins: numOr(raw.wins),
+    podiums: numOr(raw.podiums),
+    winRate: numOrNull(raw.winRate),
+    avgScore: numOrNull(raw.avgScore),
+    bestScore: numOr(raw.bestScore),
+    avgRank: numOrNull(raw.avgRank),
+    totalCorrect: numOr(raw.totalCorrect),
+    totalAnswered: numOr(raw.totalAnswered),
+    accuracy: numOrNull(raw.accuracy),
+    questionsAvailable: numOr(raw.questionsAvailable),
+  };
+}
+
+export function normalizeMyStats(raw: Record<string, unknown>): MpMyStatsResponse {
+  const stats = raw.stats as Record<string, unknown> | null;
+  return {
+    stats: stats
+      ? { ...normalizeStatsAggregate(stats), roomsPlayed: numOr(stats.roomsPlayed) }
+      : null,
+    byDeck: Array.isArray(raw.byDeck)
+      ? (raw.byDeck as Record<string, unknown>[])
+          .filter((d) => d && typeof d === "object")
+          .map((d) => ({
+            deckId: String(d.deckId ?? ""),
+            ...normalizeStatsAggregate(d),
+          }))
+      : [],
+    trend: Array.isArray(raw.trend)
+      ? (raw.trend as Record<string, unknown>[])
+          .filter((t) => t && typeof t === "object")
+          .map((t) => ({
+            endedAt: String(t.endedAt ?? ""),
+            score: numOr(t.score),
+            rank: numOrNull(t.rank),
+            correct: numOr(t.correct),
+            answered: numOr(t.answered),
+            deckId: String(t.deckId ?? ""),
+          }))
+      : [],
+  };
+}
+
+export function normalizeMyMistakes(raw: Record<string, unknown>): MpMyMistakesResponse {
+  return {
+    mistakes: Array.isArray(raw.mistakes)
+      ? (raw.mistakes as Record<string, unknown>[])
+          .filter((m) => m && typeof m === "object" && Array.isArray(m.options))
+          .map((m) => ({
+            key: String(m.key ?? ""),
+            deckId: String(m.deckId ?? ""),
+            itemId: String(m.itemId ?? ""),
+            itemLabel: String(m.itemLabel ?? m.itemId ?? ""),
+            kind: (m.kind as string | null) ?? null,
+            prompt: String(m.prompt ?? ""),
+            promptHint: (m.promptHint as string | null) ?? null,
+            speak: (m.speak as string | null) ?? null,
+            options: (m.options as unknown[]).map(String),
+            answerIndex: numOr(m.answerIndex, -1),
+            answerLabel: (m.answerLabel as string | null) ?? null,
+            chosenLabel: (m.chosenLabel as string | null) ?? null,
+            missCount: numOr(m.missCount, 1),
+            lastMissedAt: String(m.lastMissedAt ?? ""),
+            lastMatchId: String(m.lastMatchId ?? ""),
+            roomName: String(m.roomName ?? "Room"),
+            roomCode: String(m.roomCode ?? ""),
+          }))
+          .filter((m) => m.answerIndex >= 0 && m.options.length > m.answerIndex)
+      : [],
+    total: numOr(raw.total),
   };
 }

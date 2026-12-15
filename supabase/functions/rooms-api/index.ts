@@ -72,6 +72,8 @@ const ACTIONS = new Set([
   "my_matches",
   "room_history",
   "match_detail",
+  "my_stats",
+  "my_mistakes",
 ]);
 
 function json(body: unknown, status = 200): Response {
@@ -953,7 +955,8 @@ async function matchInfoFor(db: SupabaseClient, room: RoomRow, roomPlayerId: str
     questions: match.questions ?? null,
     standings: players,
     me: meRow ?? null,
-    review: match.status === "completed" ? await buildMatchReview(db, match) : null,
+    review:
+      match.status === "completed" ? await buildMatchReview(db, match, meRow?.id ?? null) : null,
   };
 }
 
@@ -999,7 +1002,11 @@ async function broadcastLobbyState(db: SupabaseClient, roomId: string, caller: C
 /** Post-match question-by-question review: every player's pick vs the
  *  canonical answer. Only built for completed matches — answer_key stays
  *  server-side; clients receive labels/indexes, never the raw key. */
-async function buildMatchReview(db: SupabaseClient, match: MatchRow) {
+async function buildMatchReview(
+  db: SupabaseClient,
+  match: MatchRow,
+  selfMatchPlayerId?: string | null,
+) {
   const key = matchAnswerKey(match);
   const qs = Array.isArray(match.questions) ? (match.questions as Record<string, unknown>[]) : null;
   if (!key || !qs || qs.length === 0) return null;
@@ -1019,12 +1026,14 @@ async function buildMatchReview(db: SupabaseClient, match: MatchRow) {
     const opts = Array.isArray(q.options) ? (q.options as unknown[]) : [];
     const oi =
       a.option_index === null || a.option_index === undefined ? null : Number(a.option_index);
+    const mpId = String(a.match_player_id);
     const list = picksByQ.get(qi) ?? [];
     list.push({
-      name: nameById.get(String(a.match_player_id)) ?? "Player",
+      name: nameById.get(mpId) ?? "Player",
       optionIndex: oi,
       optionLabel: oi === null ? "—" : String(opts[oi] ?? `#${oi}`),
       isCorrect: a.is_correct === true,
+      isSelf: selfMatchPlayerId != null && mpId === selfMatchPlayerId,
       responseMs: Number(a.response_ms) || 0,
     });
     picksByQ.set(qi, list);
@@ -1778,10 +1787,7 @@ async function handleMyMatches(db: SupabaseClient, caller: Caller, body: Record<
   if (!(await rateLimit(db, `my_matches:${caller.userId}`, 240, 60 * 60 * 1000))) {
     return err("rate_limited", "Too many history requests — try again later", 429);
   }
-  const limit = Math.min(
-    Math.max(Number(body.limit) || 50, 1),
-    HISTORY_PAGE_MAX,
-  );
+  const limit = Math.min(Math.max(Number(body.limit) || 50, 1), HISTORY_PAGE_MAX);
   const before = typeof body.before === "string" ? body.before : null;
 
   const { data: mps } = await db
@@ -1863,7 +1869,11 @@ async function handleMyMatches(db: SupabaseClient, caller: Caller, body: Record<
 /** Room History: persistent archive of every match played in a room.
  *  Accessible to anyone who ever held a room_players row — past members keep
  *  archive access after leaving; non-members get 403 regardless of room id. */
-async function handleRoomHistory(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+async function handleRoomHistory(
+  db: SupabaseClient,
+  caller: Caller,
+  body: Record<string, unknown>,
+) {
   if (!(await rateLimit(db, `room_history:${caller.userId}`, 240, 60 * 60 * 1000))) {
     return err("rate_limited", "Too many history requests — try again later", 429);
   }
@@ -1971,7 +1981,11 @@ async function handleRoomHistory(db: SupabaseClient, caller: Caller, body: Recor
 
 /** Match Details: full standings + per-question review for ONE match.
  *  Participant-only — a room member who didn't play that match gets 403. */
-async function handleMatchDetail(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+async function handleMatchDetail(
+  db: SupabaseClient,
+  caller: Caller,
+  body: Record<string, unknown>,
+) {
   if (!(await rateLimit(db, `match_detail:${caller.userId}`, 240, 60 * 60 * 1000))) {
     return err("rate_limited", "Too many history requests — try again later", 429);
   }
@@ -2011,12 +2025,305 @@ async function handleMatchDetail(db: SupabaseClient, caller: Caller, body: Recor
       questions: m.questions ?? null,
       standings: players,
       me: meRow,
-      review: m.status === "completed" ? await buildMatchReview(db, m) : null,
+      review: m.status === "completed" ? await buildMatchReview(db, m, meRow.id) : null,
     },
-    room: room
-      ? { id: room.id, name: room.name, code: room.code, status: room.status }
-      : null,
+    room: room ? { id: room.id, name: room.name, code: room.code, status: room.status } : null,
   });
+}
+
+/* ------------------------- progress & mistakes ---------------------------- */
+// Personal learning aggregates over the same durable history. Both actions
+// are strictly caller-scoped: stats read the caller's own match_players rows;
+// mistakes read only answer rows belonging to the caller's match_players.
+
+const STATS_MATCHES_MAX = 2000;
+const MISTAKES_MATCHES_MAX = 500;
+const MISTAKES_ANSWERS_MAX = 4000;
+const MISTAKES_GROUPS_MAX = 150;
+const STATS_TREND_MAX = 20;
+
+/** Personal multiplayer statistics — computed server-side from completed
+ *  matches only. Stored rank/score/correct/answered counts are authoritative;
+ *  nothing is recalculated from live room state. */
+async function handleMyStats(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+  void body;
+  if (!(await rateLimit(db, `my_stats:${caller.userId}`, 120, 60 * 60 * 1000))) {
+    return err("rate_limited", "Too many requests — try again later", 429);
+  }
+
+  const { data: mps } = await db
+    .from("multiplayer_match_players")
+    .select("match_id, score, correct_count, answered_count, rank, status")
+    .eq("user_id", caller.userId)
+    .order("created_at", { ascending: false })
+    .limit(STATS_MATCHES_MAX);
+  const mine = (mps ?? []) as Record<string, unknown>[];
+  if (mine.length === 0) {
+    return json({ stats: null, byDeck: [], trend: [] });
+  }
+
+  const matchIds = [...new Set(mine.map((r) => String(r.match_id)))];
+  const matches = await selectIn<Record<string, unknown>>(matchIds, (chunk) =>
+    db
+      .from("multiplayer_matches")
+      .select("id, room_id, status, question_count, started_at, ended_at, settings_snapshot")
+      .in("id", chunk),
+  );
+  const matchById = new Map(matches.map((m) => [String(m.id), m]));
+
+  // one row per match — a user can only have one match_players row per match,
+  // but keep the finished/highest-ranked row defensively if data ever dupes
+  const meByMatch = new Map<string, Record<string, unknown>>();
+  for (const r of mine) {
+    const mid = String(r.match_id);
+    const prev = meByMatch.get(mid);
+    if (!prev) {
+      meByMatch.set(mid, r);
+      continue;
+    }
+    const prevRank = (prev.rank as number | null) ?? 999;
+    const rank = (r.rank as number | null) ?? 999;
+    if (rank < prevRank || (rank === prevRank && Number(r.score) > Number(prev.score))) {
+      meByMatch.set(mid, r);
+    }
+  }
+
+  interface Agg {
+    matches: number;
+    wins: number;
+    podiums: number;
+    scoreSum: number;
+    bestScore: number;
+    rankSum: number;
+    rankCount: number;
+    correct: number;
+    answered: number;
+    questions: number;
+  }
+  const blank = (): Agg => ({
+    matches: 0,
+    wins: 0,
+    podiums: 0,
+    scoreSum: 0,
+    bestScore: 0,
+    rankSum: 0,
+    rankCount: 0,
+    correct: 0,
+    answered: 0,
+    questions: 0,
+  });
+  const overall = blank();
+  const byDeckMap = new Map<string, Agg>();
+  const rooms = new Set<string>();
+  const trend: Record<string, unknown>[] = [];
+
+  for (const [mid, me] of meByMatch) {
+    const m = matchById.get(mid);
+    if (!m || m.status !== "completed") continue;
+    const settings = (m.settings_snapshot ?? {}) as Record<string, unknown>;
+    const deckId = typeof settings.deckId === "string" ? settings.deckId : "unknown";
+    const rank = (me.rank as number | null) ?? null;
+    const score = Number(me.score) || 0;
+    const correct = Number(me.correct_count) || 0;
+    const answered = Number(me.answered_count) || 0;
+    const qCount = Number(m.question_count) || 0;
+
+    for (const agg of [
+      overall,
+      byDeckMap.get(deckId) ?? byDeckMap.set(deckId, blank()).get(deckId)!,
+    ]) {
+      agg.matches += 1;
+      if (rank === 1) agg.wins += 1;
+      if (rank !== null && rank <= 3) agg.podiums += 1;
+      agg.scoreSum += score;
+      agg.bestScore = Math.max(agg.bestScore, score);
+      if (rank !== null) {
+        agg.rankSum += rank;
+        agg.rankCount += 1;
+      }
+      agg.correct += correct;
+      agg.answered += answered;
+      agg.questions += qCount;
+    }
+    rooms.add(String(m.room_id));
+
+    if (trend.length < STATS_TREND_MAX * 4) {
+      trend.push({
+        endedAt: (m.ended_at as string | null) ?? m.started_at,
+        score,
+        rank,
+        correct,
+        answered,
+        deckId,
+      });
+    }
+  }
+
+  trend.sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)));
+  const trendTop = trend.slice(0, STATS_TREND_MAX);
+
+  const finalize = (a: Agg) => ({
+    matches: a.matches,
+    wins: a.wins,
+    podiums: a.podiums,
+    winRate: a.matches > 0 ? a.wins / a.matches : null,
+    avgScore: a.matches > 0 ? a.scoreSum / a.matches : null,
+    bestScore: a.bestScore,
+    avgRank: a.rankCount > 0 ? a.rankSum / a.rankCount : null,
+    totalCorrect: a.correct,
+    totalAnswered: a.answered,
+    accuracy: a.answered > 0 ? a.correct / a.answered : null,
+    questionsAvailable: a.questions,
+  });
+
+  return json({
+    stats: {
+      ...finalize(overall),
+      roomsPlayed: rooms.size,
+    },
+    byDeck: [...byDeckMap.entries()].map(([deckId, a]) => ({ deckId, ...finalize(a) })),
+    trend: trendTop,
+  });
+}
+
+/** Aggregate the caller's incorrect multiplayer answers across completed
+ *  matches, grouped by stable learning item (deckId + itemId + kind). Each
+ *  group carries a self-contained practice question built from the stored
+ *  sanitized question + server answer key — participants only. */
+async function handleMyMistakes(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+  void body;
+  if (!(await rateLimit(db, `my_mistakes:${caller.userId}`, 120, 60 * 60 * 1000))) {
+    return err("rate_limited", "Too many requests — try again later", 429);
+  }
+
+  const { data: mps } = await db
+    .from("multiplayer_match_players")
+    .select("id, match_id")
+    .eq("user_id", caller.userId)
+    .order("created_at", { ascending: false })
+    .limit(MISTAKES_MATCHES_MAX);
+  const mine = (mps ?? []) as Record<string, unknown>[];
+  if (mine.length === 0) return json({ mistakes: [], total: 0 });
+
+  const mpIds = mine.map((r) => String(r.id));
+
+  // wrong answers only, newest first — chunked .in() over the caller's own
+  // match_player ids (never another player's rows)
+  const wrong: Record<string, unknown>[] = [];
+  for (let i = 0; i < mpIds.length; i += 100) {
+    const { data } = await db
+      .from("multiplayer_match_answers")
+      .select(
+        "match_player_id, match_id, question_index, option_index, is_correct, response_ms, created_at",
+      )
+      .in("match_player_id", mpIds.slice(i, i + 100))
+      .eq("is_correct", false)
+      .order("created_at", { ascending: false })
+      .limit(Math.ceil(MISTAKES_ANSWERS_MAX / Math.ceil(mpIds.length / 100)));
+    if (data) wrong.push(...(data as Record<string, unknown>[]));
+    if (wrong.length >= MISTAKES_ANSWERS_MAX) break;
+  }
+  wrong.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const capped = wrong.slice(0, MISTAKES_ANSWERS_MAX);
+  if (capped.length === 0) return json({ mistakes: [], total: 0 });
+
+  // only completed matches produce reviewable mistakes
+  const answerMatchIds = [...new Set(capped.map((a) => String(a.match_id)))];
+  const matches = await selectIn<Record<string, unknown>>(answerMatchIds, (chunk) =>
+    db
+      .from("multiplayer_matches")
+      .select(
+        "id, room_id, match_index, status, question_count, ended_at, settings_snapshot, questions, answer_key, seed",
+      )
+      .in("id", chunk),
+  );
+  const matchById = new Map(matches.map((m) => [String(m.id), m]));
+
+  const roomIds = [...new Set(matches.map((m) => String(m.room_id)))];
+  const rooms = await selectIn<Record<string, unknown>>(roomIds, (chunk) =>
+    db.from("multiplayer_rooms").select("id, name, code").in("id", chunk),
+  );
+  const roomById = new Map(rooms.map((r) => [String(r.id), r]));
+
+  interface Group {
+    key: string;
+    deckId: string;
+    itemId: string;
+    itemLabel: string;
+    kind: string | null;
+    prompt: string;
+    promptHint: string | null;
+    speak: string | null;
+    options: string[];
+    answerIndex: number | null;
+    answerLabel: string | null;
+    chosenLabel: string | null;
+    missCount: number;
+    lastMissedAt: string;
+    lastMatchId: string;
+    roomName: string;
+    roomCode: string;
+  }
+  const groups = new Map<string, Group>();
+
+  for (const a of capped) {
+    const match = matchById.get(String(a.match_id));
+    if (!match || match.status !== "completed") continue;
+    const qi = Number(a.question_index);
+    const qs = Array.isArray(match.questions) ? (match.questions as Record<string, unknown>[]) : [];
+    const q = qs[qi];
+    if (!q || typeof q !== "object") continue;
+    const key = matchAnswerKey(match as MatchRow);
+    const keyEntry = key?.[qi];
+    const answerIndex = typeof keyEntry?.i === "number" ? keyEntry.i : null;
+    if (answerIndex === null) continue; // can't practice without a canonical answer
+    const opts = Array.isArray(q.options) ? (q.options as unknown[]).map(String) : [];
+    const oi =
+      a.option_index === null || a.option_index === undefined ? null : Number(a.option_index);
+    const settings = (match.settings_snapshot ?? {}) as Record<string, unknown>;
+    const deckId = typeof settings.deckId === "string" ? settings.deckId : "unknown";
+    const itemId = typeof q.itemId === "string" ? q.itemId : `q${qi}`;
+    const kind = typeof q.kind === "string" ? q.kind : null;
+    const groupKey = `${deckId}|${itemId}|${kind ?? ""}`;
+    const room = roomById.get(String(match.room_id));
+    const createdAt = String(a.created_at ?? "");
+    const existing = groups.get(groupKey);
+    if (existing) {
+      existing.missCount += 1;
+      if (createdAt > existing.lastMissedAt) {
+        existing.lastMissedAt = createdAt;
+        existing.lastMatchId = String(match.id);
+        existing.chosenLabel = oi === null ? null : (opts[oi] ?? null);
+        existing.roomName = String(room?.name ?? "Room");
+        existing.roomCode = String(room?.code ?? "");
+      }
+      continue;
+    }
+    groups.set(groupKey, {
+      key: groupKey,
+      deckId,
+      itemId,
+      itemLabel: typeof q.itemLabel === "string" ? q.itemLabel : itemId,
+      kind,
+      prompt: typeof q.prompt === "string" ? q.prompt : "",
+      promptHint: typeof q.promptHint === "string" ? q.promptHint : null,
+      speak: typeof q.speak === "string" ? q.speak : null,
+      options: opts,
+      answerIndex,
+      answerLabel: typeof keyEntry?.label === "string" ? keyEntry.label : null,
+      chosenLabel: oi === null ? null : (opts[oi] ?? null),
+      missCount: 1,
+      lastMissedAt: createdAt,
+      lastMatchId: String(match.id),
+      roomName: String(room?.name ?? "Room"),
+      roomCode: String(room?.code ?? ""),
+    });
+  }
+
+  const mistakes = [...groups.values()]
+    .sort((a, b) => b.lastMissedAt.localeCompare(a.lastMissedAt))
+    .slice(0, MISTAKES_GROUPS_MAX);
+  return json({ mistakes, total: groups.size });
 }
 
 /* ---------------------------------- router ------------------------------- */
@@ -2075,6 +2382,10 @@ Deno.serve(async (req) => {
         return await handleRoomHistory(db, caller, body);
       case "match_detail":
         return await handleMatchDetail(db, caller, body);
+      case "my_stats":
+        return await handleMyStats(db, caller, body);
+      case "my_mistakes":
+        return await handleMyMistakes(db, caller, body);
       case "end_match":
         return await handleFinishMatch(db, caller, body);
       default:

@@ -130,6 +130,7 @@ export function initialAppState(): AppState {
 function roundScreenFor(mode: GameMode | null): Screen {
   if (mode === "survival") return "survival";
   if (mode === "flashcards") return "flashcards";
+  if (mode === "mpPractice") return "mpPractice";
   return "quiz";
 }
 
@@ -177,6 +178,10 @@ function freshRound(state: AppState, now: number): AppState {
     if (!config) return state;
     const ctx = flashcardContext(state, now);
     questions = buildFlashcardQuestions(resolveFlashcardPool(config, ctx), config, ctx);
+  } else if (state.mode === "mpPractice") {
+    // practice rounds carry their own dealt questions (historical match
+    // data) — never rebuilt from the deck pool
+    questions = state.questions;
   } else {
     const config = state.roundConfig;
     questions = buildQuestions({
@@ -239,7 +244,12 @@ function finishRound(state: AppState, now: number): AppState {
     state.roundStartedAt !== null
       ? Math.max(state.elapsedMs, now - state.roundStartedAt)
       : state.elapsedMs;
-  return { ...state, screen: "summary", roundEnded: true, elapsedMs };
+  return {
+    ...state,
+    screen: state.mode === "mpPractice" ? "mpPracticeDone" : "summary",
+    roundEnded: true,
+    elapsedMs,
+  };
 }
 
 function clearRoundFields(state: AppState): AppState {
@@ -770,6 +780,19 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       );
     }
 
+    case "startMpPractice": {
+      if (action.questions.length === 0) return state;
+      return freshRound(
+        {
+          ...clearRoundFields(state),
+          mode: "mpPractice",
+          deckId: action.deckId,
+          questions: [...action.questions],
+        },
+        action.now,
+      );
+    }
+
     case "gradeFlashcard": {
       const question = state.questions[state.currentIndex];
       if (
@@ -832,7 +855,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "answer": {
       const question = state.questions[state.currentIndex];
       if (
-        (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") ||
+        (state.screen !== "quiz" &&
+          state.screen !== "survival" &&
+          state.screen !== "flashcards" &&
+          state.screen !== "mpPractice") ||
         state.roundEnded ||
         state.committed ||
         !question ||
@@ -860,7 +886,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "timeout": {
       const question = state.questions[state.currentIndex];
       if (
-        (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") ||
+        (state.screen !== "quiz" &&
+          state.screen !== "survival" &&
+          state.screen !== "flashcards" &&
+          state.screen !== "mpPractice") ||
         state.roundEnded ||
         state.committed ||
         !question ||
@@ -895,7 +924,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "advance": {
       if (
         !state.committed ||
-        (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards")
+        (state.screen !== "quiz" &&
+          state.screen !== "survival" &&
+          state.screen !== "flashcards" &&
+          state.screen !== "mpPractice")
       ) {
         return state;
       }
@@ -921,7 +953,12 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "tick": {
-      if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards")
+      if (
+        state.screen !== "quiz" &&
+        state.screen !== "survival" &&
+        state.screen !== "flashcards" &&
+        state.screen !== "mpPractice"
+      )
         return state;
       if (state.roundStartedAt === null || state.roundEnded) return state;
       return { ...state, elapsedMs: Math.max(state.elapsedMs, action.now - state.roundStartedAt) };

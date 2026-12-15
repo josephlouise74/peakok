@@ -53,12 +53,16 @@ function backAction(state: AppState): AppAction {
     case "flashcards":
     case "quiz":
     case "survival":
+    case "mpPractice":
+    case "mpPracticeDone":
     case "summary":
       return { type: "exitToLobby" };
     case "progress":
       return { type: "exitToLobby" };
     case "history":
     case "mistakes":
+    case "mpStats":
+    case "mpMistakes":
     case "account":
       return { type: "navigate", screen: "progress" };
     case "mpHistory":
@@ -301,7 +305,10 @@ function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
 
 export function TopBar({ state, dispatch, isAdmin }: TopBarProps) {
   const inRound =
-    state.screen === "quiz" || state.screen === "survival" || state.screen === "flashcards";
+    state.screen === "quiz" ||
+    state.screen === "survival" ||
+    state.screen === "flashcards" ||
+    state.screen === "mpPractice";
   const deck = state.deckId ? getDeck(state.deckId) : null;
   const scoreDisplay = useCountUp(state.score);
 

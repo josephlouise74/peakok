@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { History, ListChecks, UserRound } from "lucide-react";
+import { History, ListChecks, Trophy, Users, UserRound } from "lucide-react";
 import type { AppAction, AppState, SaveData } from "../types";
 import { computeStats, computeStreak, loadHistory, type GameSessionRecord } from "../game/history";
 import { MODE_LABELS } from "./historyFormat";
@@ -84,6 +84,39 @@ export function ProgressScreen({ dispatch }: ProgressScreenProps) {
           </ul>
         </section>
       )}
+
+      <section className="progress-modes" aria-label="Multiplayer">
+        <h2 className="progress-section__title">Multiplayer</h2>
+        <nav className="progress-links" aria-label="Multiplayer progress">
+          <button
+            type="button"
+            className="deck-card progress-link"
+            onClick={() => dispatch({ type: "navigate", screen: "mpStats" })}
+          >
+            <Trophy size={20} aria-hidden="true" />
+            <span className="deck-card__name">Multiplayer progress</span>
+            <span className="deck-card__meta">Stats and accuracy across your matches</span>
+          </button>
+          <button
+            type="button"
+            className="deck-card progress-link"
+            onClick={() => dispatch({ type: "navigate", screen: "mpMistakes" })}
+          >
+            <ListChecks size={20} aria-hidden="true" />
+            <span className="deck-card__name">MP mistakes to practice</span>
+            <span className="deck-card__meta">Missed questions, ready to review</span>
+          </button>
+          <button
+            type="button"
+            className="deck-card progress-link"
+            onClick={() => dispatch({ type: "navigate", screen: "mpHistory" })}
+          >
+            <Users size={20} aria-hidden="true" />
+            <span className="deck-card__name">MP match history</span>
+            <span className="deck-card__meta">Rooms, matches, and question reviews</span>
+          </button>
+        </nav>
+      </section>
 
       <nav className="progress-links" aria-label="Learning tools">
         <button

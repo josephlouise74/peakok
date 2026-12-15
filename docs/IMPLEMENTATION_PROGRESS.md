@@ -539,3 +539,39 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 **React decisions:** no new memoization — profiling showed the cost was network, not render; the match view is a single screen with small lists. `pendingPick` is urgent interaction state via plain `useState` (no Transition). `useOptimistic` deliberately not used — it would risk implying correctness before the verdict.
 
 **Remaining:** same staging limitation; `auth.getUser()` per request retained; answer insert + player update remain separate statements (23505 + poll reconcile).
+
+---
+
+## Task: Learning Loop & Multiplayer Progress v1.1 — mistakes→practice, saved review, personal stats — COMPLETE (local, pending deploy)
+
+**Scope:** PLAY → REVIEW → IMPROVE for multiplayer. No commit/push/deploy.
+
+**Backend (`rooms-api/index.ts`, NOT yet deployed):**
+
+- `buildMatchReview` gains `selfMatchPlayerId` → each review pick now carries `isSelf` (match_state/room_state via `matchInfoFor`, match_detail via caller's match-player row). Additive — old clients ignore it.
+- New actions `my_stats` + `my_mistakes` (ACTIONS set, router cases, 120/hr per-user rate limits):
+  - `my_stats`: aggregates the caller's own `multiplayer_match_players` rows joined to completed `multiplayer_matches` only — matches/wins(rank=1)/podiums(rank≤3)/winRate/avgScore/bestScore/avgRank/weighted accuracy (Σcorrect/Σanswered, never per-match averaging)/questionsAvailable/roomsPlayed + per-deck split + last-20-match trend. Stored rank/score authoritative; ratios `null` when no denominator. Dedupes defensively per match.
+  - `my_mistakes`: caller's `is_correct=false` answer rows (chunked `.in()` over own match_player ids, capped 4000) joined to completed matches; groups by `deckId|itemId|kind` → missCount, lastMissedAt, last match/room, self-contained practice payload (sanitized `questions[i]` + server `answer_key` index/label). Cap 150 groups. Questions without a canonical answer are skipped.
+- No schema migration — `multiplayer_match_answers` already had everything needed.
+
+**Client:**
+
+- `src/game/mpPractice.ts` (new): `practiceSetsFromDetail` (isSelf picks → missed vs all), `mistakeToQuestion`, sessionStorage stash (`pekok-mp-practice`) + `pekok-mp-hist-open` handoff, owner-scoped localStorage saved collection (`pekok-mp-saved:{userId}` — works for guests, no cross-device sync, documented limitation).
+- `types.ts`/`reducer.ts`: `GameMode "mpPractice"`, screens `mpPractice`/`mpPracticeDone`/`mpStats`/`mpMistakes`, action `startMpPractice` (dealt questions used verbatim — never rebuilt). Answer/advance/timeout/tick accept `mpPractice`; finish routes to `mpPracticeDone`.
+- `mpApi.ts`: `MpReviewPick.isSelf`, `MpMyStatsResponse`/`MpMyMistakesResponse`/`MpMistakeItem` types + normalizers.
+- `MpPracticeDoneScreen` (new): practice summary (practiced/correct/missed/accuracy, "still needs work" list, practice-again / review-all / return-to-source). NOT the official SummaryScreen — no bests/session record.
+- `MpStatsScreen` (new): performance + learning stat grids, per-deck breakdown, SVG accuracy sparkline (≥3 matches), empty/error/loading states.
+- `MpMistakesScreen` (new): aggregate mistakes list (save/bookmark toggle, per-item practice, practice-all ≤60), saved-for-review section.
+- `MpHistoryScreen`: practice CTA on completed match detail ("Practice N missed" / "Review all" / clean-sweep state), stash with matchId+matchFrom so done→back reopens the exact match.
+- `MultiplayerScreen`: same practice CTA on live results view.
+- `ProgressScreen`: Multiplayer section linking to mpStats / mpMistakes / mpHistory.
+- `GameApp`/`TopBar`: screen wiring, timer/keyboard/back handling; `mpPractice` deliberately excluded from `buildRoundSession` + abandoned-round recording → no fake game_sessions rows.
+- `globals.css`: mp-stats/mp-trend/mp-mistakes/mp-practice-cta/mp-hist-navlinks styles; 44px targets; no horizontal overflow at 390px (verified).
+
+**Mastery integration:** practice answers flow through the normal `answer` action → `state.answers` → existing GameApp mastery/seenCorrect effect credits `originDeckId` items exactly like a solo round. One correct answer = seenCorrect (existing rule — no invented mastery %). Practice never writes match records.
+
+**Tests:** `mpPractice.test.ts` (13: set splitting, isSelf-only misses, answer-key gating, stash round-trip, saved collection), `mpApi.test.ts` (+6 normalizer cases), `reducer.test.ts` (+4 mpPractice round tests). `npm run verify` PASS (191 tests) · `npm run build` PASS · `tests/mp-history.spec.ts` chromium PASS (against dev server on :3000 — see note).
+
+**Known limitations:** rooms-api deploy pending (my_stats/my_mistakes return `unknown_action` until then — UI shows a friendly retry state); saved collection is localStorage-only (per-device, per-identity); aggregate mistakes capped at 150 groups/4000 answers; no E2E for new screens until deploy (anon-auth 429 risk).
+
+**Test-environment note:** port 3000 was occupied by a leftover `next dev` process, so Playwright `reuseExistingServer` ran the spec against dev rather than `out/`; code paths identical, build verified separately.

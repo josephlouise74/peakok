@@ -24,6 +24,9 @@ import {
   type MpAnswerRecord,
 } from "../../src/components/multiplayer/MultiplayerScreen";
 import { MpHistoryScreen } from "../../src/components/multiplayer/MpHistoryScreen";
+import { MpStatsScreen } from "../../src/components/multiplayer/MpStatsScreen";
+import { MpMistakesScreen } from "../../src/components/multiplayer/MpMistakesScreen";
+import { MpPracticeDoneScreen } from "../../src/components/multiplayer/MpPracticeDoneScreen";
 import { AuthModal } from "../../src/components/AuthModal";
 import { TopBar } from "../../src/components/TopBar";
 import { AdminDashboard } from "../../src/components/admin/AdminDashboard";
@@ -397,7 +400,12 @@ export function GameApp() {
 
   // round timer
   useEffect(() => {
-    if (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards")
+    if (
+      state.screen !== "quiz" &&
+      state.screen !== "survival" &&
+      state.screen !== "flashcards" &&
+      state.screen !== "mpPractice"
+    )
       return;
     const id = window.setInterval(() => dispatch({ type: "tick", now: Date.now() }), 250);
     return () => window.clearInterval(id);
@@ -595,7 +603,12 @@ export function GameApp() {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
-      if (state.screen === "quiz" || state.screen === "survival" || state.screen === "flashcards") {
+      if (
+        state.screen === "quiz" ||
+        state.screen === "survival" ||
+        state.screen === "flashcards" ||
+        state.screen === "mpPractice"
+      ) {
         if (/^[1-6]$/.test(event.key)) {
           const feedback = answerFeedback(state, Number(event.key) - 1);
           if (feedback) applyFeedback(feedback, dispatch);
@@ -606,6 +619,13 @@ export function GameApp() {
             dispatch({ type: "exitToLobby" });
           }
         } else if (event.key === "r" || event.key === "R") {
+          dispatch({ type: "restartRound", now: Date.now() });
+        } else if (event.key === "Escape") {
+          dispatch({ type: "exitToLobby" });
+        }
+      } else if (state.screen === "mpPracticeDone") {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
           dispatch({ type: "restartRound", now: Date.now() });
         } else if (event.key === "Escape") {
           dispatch({ type: "exitToLobby" });
@@ -631,6 +651,8 @@ export function GameApp() {
         state.screen === "account" ||
         state.screen === "multiplayer" ||
         state.screen === "mpHistory" ||
+        state.screen === "mpStats" ||
+        state.screen === "mpMistakes" ||
         state.screen === "admin" ||
         state.screen === "adminUser" ||
         state.screen === "adminSession"
@@ -644,14 +666,16 @@ export function GameApp() {
               ? { type: "exitToLobby" }
               : state.screen === "session" || state.screen === "mpHistory"
                 ? { type: "navigate", screen: "history" }
-                : state.screen === "adminUser"
-                  ? { type: "navigate", screen: "admin" }
-                  : state.screen === "adminSession"
-                    ? {
-                        type: "navigate",
-                        screen: state.adminUserId ? "adminUser" : "admin",
-                      }
-                    : { type: "navigate", screen: "progress" },
+                : state.screen === "mpStats" || state.screen === "mpMistakes"
+                  ? { type: "navigate", screen: "progress" }
+                  : state.screen === "adminUser"
+                    ? { type: "navigate", screen: "admin" }
+                    : state.screen === "adminSession"
+                      ? {
+                          type: "navigate",
+                          screen: state.adminUserId ? "adminUser" : "admin",
+                        }
+                      : { type: "navigate", screen: "progress" },
           );
         }
       }
@@ -682,8 +706,11 @@ export function GameApp() {
               <DeckScreen state={state} dispatch={dispatch} save={save} />
             )}
             {state.screen === "study" && <StudyScreen state={state} dispatch={dispatch} />}
-            {(state.screen === "quiz" || state.screen === "survival") && (
-              <GameScreen state={state} dispatch={dispatch} />
+            {(state.screen === "quiz" ||
+              state.screen === "survival" ||
+              state.screen === "mpPractice") && <GameScreen state={state} dispatch={dispatch} />}
+            {state.screen === "mpPracticeDone" && (
+              <MpPracticeDoneScreen state={state} dispatch={dispatch} />
             )}
             {state.screen === "typer" && (
               <TypeRomajiScreen
@@ -740,6 +767,28 @@ export function GameApp() {
             )}
             {state.screen === "mpHistory" && (
               <MpHistoryScreen
+                dispatch={dispatch}
+                auth={{
+                  user,
+                  client: supabaseClient,
+                  configured: authConfigured,
+                  loading: authLoading,
+                }}
+              />
+            )}
+            {state.screen === "mpStats" && (
+              <MpStatsScreen
+                dispatch={dispatch}
+                auth={{
+                  user,
+                  client: supabaseClient,
+                  configured: authConfigured,
+                  loading: authLoading,
+                }}
+              />
+            )}
+            {state.screen === "mpMistakes" && (
+              <MpMistakesScreen
                 dispatch={dispatch}
                 auth={{
                   user,

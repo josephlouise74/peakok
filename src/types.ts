@@ -1,5 +1,6 @@
 export type DeckId = "hiragana" | "katakana" | "kanji-n5" | "vocab-opposites";
-export type GameMode = "study" | "speedrun" | "survival" | "typeRomaji" | "flashcards";
+export type GameMode =
+  "study" | "speedrun" | "survival" | "typeRomaji" | "flashcards" | "mpPractice";
 export type RoundMode = "speedrun" | "survival";
 export type KanjiChallenge = "meaning" | "reading" | "listening";
 export type QuestionKind = "meaning" | "reading";
@@ -25,6 +26,10 @@ export type Screen =
   | "account"
   | "multiplayer"
   | "mpHistory"
+  | "mpPractice"
+  | "mpPracticeDone"
+  | "mpStats"
+  | "mpMistakes"
   | "admin"
   | "adminUser"
   | "adminSession";
@@ -428,6 +433,12 @@ export type AppAction =
   | { type: "openFlashcardSetup"; from: "lobby" | "deck" }
   | { type: "updateFlashcardPref"; patch: Partial<FlashcardConfig> }
   | { type: "startFlashcards"; now: number }
+  | {
+      type: "startMpPractice";
+      deckId: DeckId;
+      questions: readonly QuizQuestion[];
+      now: number;
+    }
   | { type: "gradeFlashcard"; correct: boolean; now: number }
   | { type: "submitRecallText"; value: string; now: number }
   | { type: "markMastery"; itemId: string; kind: QuestionKind; correct: boolean }

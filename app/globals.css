@@ -5068,3 +5068,162 @@ h2 {
 .mp-hist-timeline > * {
   min-width: 0;
 }
+
+/* ---------- multiplayer progress: stats, mistakes, practice (v1.1) ---------- */
+
+/* cross-links between multiplayer learning destinations */
+.mp-hist-navlinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  width: min(100%, 40rem);
+  margin: 0 auto 1.25rem;
+}
+
+.mp-hist-navlinks .btn-ghost {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* practice entry points on results / match detail / mistakes */
+.mp-practice-cta {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: center;
+  width: min(100%, 40rem);
+  margin: 0 auto 1.25rem;
+}
+
+.mp-practice-cta .btn-primary,
+.mp-practice-cta .btn-secondary {
+  min-height: 44px;
+}
+
+.mp-hist-perfect {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+.mp-hist-state--inline {
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+
+/* stats dashboard sections reuse summary__stats grid */
+.mp-stats__section {
+  display: grid;
+  gap: 0.625rem;
+  width: min(100%, 40rem);
+  margin: 0 auto 1.5rem;
+}
+
+.mp-stat__hint {
+  display: block;
+  margin-top: 0.125rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.mp-stats__decks {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mp-stats__deck {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+.mp-stats__deck-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.mp-stats__deck-meta {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* accuracy trend — plain SVG sparkline */
+.mp-trend-wrap {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.mp-trend {
+  display: block;
+  width: 100%;
+  height: 4.5rem;
+  color: var(--accent);
+}
+
+.mp-trend__caption {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+/* aggregate mistakes list — rows can wrap meta text on narrow screens */
+.mp-mistakes__list {
+  width: min(100%, 40rem);
+  margin: 0 auto;
+}
+
+.mp-mistakes .missed__answer {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mp-mistakes .mistakes-row {
+  flex-wrap: wrap;
+}
+
+.mp-mistakes .icon-button--small {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.mp-mistakes__saved {
+  display: grid;
+  gap: 0.75rem;
+  width: min(100%, 40rem);
+  margin: 1.75rem auto 0;
+}
+
+.mp-mistakes__saved .progress-section__title {
+  margin: 0;
+}
+
+@media (max-width: 30rem) {
+  .mp-practice-cta .btn-primary,
+  .mp-practice-cta .btn-secondary {
+    width: 100%;
+  }
+}
+
+.progress-modes .progress-links {
+  margin-top: 0.75rem;
+}

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { normalizeMatchDetail, normalizeMyMatches, normalizeRoomArchive } from "./mpApi";
+import {
+  normalizeMatchDetail,
+  normalizeMyMatches,
+  normalizeMyMistakes,
+  normalizeMyStats,
+  normalizeRoomArchive,
+} from "./mpApi";
 
 /**
  * History normalizers — the rooms-api history endpoints return snake_case
@@ -148,5 +154,119 @@ describe("normalizeMatchDetail", () => {
     expect(res.match.me?.duration_ms).toBe(290000);
     expect(res.match.review).toHaveLength(1);
     expect(res.room?.name).toBe("Japanese Buddies");
+  });
+});
+
+describe("normalizeMyStats", () => {
+  it("maps aggregates, per-deck splits, and the trend", () => {
+    const res = normalizeMyStats({
+      stats: {
+        matches: 4,
+        wins: 1,
+        podiums: 2,
+        winRate: 0.25,
+        avgScore: 1234.5,
+        bestScore: 2000,
+        avgRank: 2.25,
+        totalCorrect: 60,
+        totalAnswered: 80,
+        accuracy: 0.75,
+        questionsAvailable: 80,
+        roomsPlayed: 3,
+      },
+      byDeck: [
+        {
+          deckId: "hiragana",
+          matches: 4,
+          wins: 1,
+          podiums: 2,
+          winRate: 0.25,
+          avgScore: 1234.5,
+          bestScore: 2000,
+          avgRank: 2.25,
+          totalCorrect: 60,
+          totalAnswered: 80,
+          accuracy: 0.75,
+          questionsAvailable: 80,
+        },
+      ],
+      trend: [
+        {
+          endedAt: "2026-12-01T10:05:00Z",
+          score: 1500,
+          rank: 1,
+          correct: 18,
+          answered: 20,
+          deckId: "hiragana",
+        },
+      ],
+    });
+
+    expect(res.stats?.matches).toBe(4);
+    expect(res.stats?.winRate).toBe(0.25);
+    expect(res.stats?.roomsPlayed).toBe(3);
+    expect(res.byDeck[0].deckId).toBe("hiragana");
+    expect(res.byDeck[0].accuracy).toBe(0.75);
+    expect(res.trend[0].rank).toBe(1);
+    expect(res.trend[0].endedAt).toBe("2026-12-01T10:05:00Z");
+  });
+
+  it("preserves null ratios for empty denominators", () => {
+    const res = normalizeMyStats({ stats: null, byDeck: [], trend: [] });
+    expect(res.stats).toBeNull();
+    expect(res.byDeck).toEqual([]);
+    expect(res.trend).toEqual([]);
+  });
+});
+
+describe("normalizeMyMistakes", () => {
+  it("maps grouped mistakes and drops unusable entries", () => {
+    const res = normalizeMyMistakes({
+      total: 2,
+      mistakes: [
+        {
+          key: "hiragana|i2|meaning",
+          deckId: "hiragana",
+          itemId: "i2",
+          itemLabel: "い",
+          kind: "meaning",
+          prompt: "い",
+          options: ["a", "i", "u", "e"],
+          answerIndex: 1,
+          answerLabel: "i",
+          chosenLabel: "a",
+          missCount: 3,
+          lastMissedAt: "2026-12-01T10:05:00Z",
+          lastMatchId: "m1",
+          roomName: "Test room",
+          roomCode: "TEST",
+        },
+        // no options → dropped
+        { key: "bad", deckId: "hiragana", answerIndex: 0 },
+        // answer out of range → dropped
+        {
+          key: "bad2",
+          deckId: "hiragana",
+          itemId: "x",
+          prompt: "x",
+          options: ["a"],
+          answerIndex: 5,
+        },
+      ],
+    });
+
+    expect(res.total).toBe(2);
+    expect(res.mistakes).toHaveLength(1);
+    const m = res.mistakes[0];
+    expect(m.key).toBe("hiragana|i2|meaning");
+    expect(m.missCount).toBe(3);
+    expect(m.answerIndex).toBe(1);
+    expect(m.roomName).toBe("Test room");
+  });
+
+  it("handles an empty response", () => {
+    const res = normalizeMyMistakes({ mistakes: [], total: 0 });
+    expect(res.mistakes).toEqual([]);
+    expect(res.total).toBe(0);
   });
 });

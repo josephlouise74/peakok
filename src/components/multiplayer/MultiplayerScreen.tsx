@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Crown,
+  GraduationCap,
   History,
   LogOut,
   Play,
@@ -40,6 +41,7 @@ import {
   type MpRoomState,
 } from "../../game/mpApi";
 import { getMpIdentity, type MpIdentity } from "../../game/mpSession";
+import { practiceSetsFromDetail, stashMpPractice } from "../../game/mpPractice";
 import { MpQuestionReview, MpStandingsList } from "./MpMatchResults";
 
 export interface MpAuth {
@@ -1040,6 +1042,28 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   const score = myPlayer?.score ?? 0;
   const correctCount = myPlayer?.correct_count ?? 0;
 
+  // practice sets for the results view (completed matches only)
+  const resultPractice =
+    view === "results" && match?.status === "completed" ? practiceSetsFromDetail(match) : null;
+  const resultMissed = resultPractice?.missed.length ?? 0;
+
+  function startPractice(which: "missed" | "all") {
+    if (!resultPractice?.deckId) return;
+    const questions = which === "missed" ? resultPractice.missed : resultPractice.all;
+    if (questions.length === 0) return;
+    stashMpPractice({
+      deckId: resultPractice.deckId,
+      all: resultPractice.all,
+      returnScreen: "multiplayer",
+    });
+    dispatch({
+      type: "startMpPractice",
+      deckId: resultPractice.deckId,
+      questions,
+      now: Date.now(),
+    });
+  }
+
   /* -------------------------------- render --------------------------------- */
 
   if (!isSupabaseConfiguredFlag()) {
@@ -1595,6 +1619,31 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                 meId={myPlayer?.id}
               />
               {match.review && <MpQuestionReview review={match.review} />}
+              {resultPractice?.deckId && resultPractice.all.length > 0 && (
+                <div className="mp-practice-cta">
+                  {resultMissed > 0 ? (
+                    <button
+                      type="button"
+                      className="btn-primary tactile"
+                      onClick={() => startPractice("missed")}
+                    >
+                      <GraduationCap size={16} aria-hidden="true" /> Practice {resultMissed} missed
+                      question{resultMissed === 1 ? "" : "s"}
+                    </button>
+                  ) : (
+                    <p className="mp-hist-perfect">Clean sweep — no missed questions.</p>
+                  )}
+                  {resultPractice.all.length > resultMissed && (
+                    <button
+                      type="button"
+                      className="btn-secondary tactile"
+                      onClick={() => startPractice("all")}
+                    >
+                      Review all {resultPractice.all.length} questions
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="mp-footer">
                 <button
                   type="button"

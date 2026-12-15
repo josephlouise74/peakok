@@ -18,6 +18,11 @@ import {
   type MpRoomArchiveMatch,
 } from "../../game/mpApi";
 import { getMpIdentity, type MpIdentity } from "../../game/mpSession";
+import {
+  consumeMpHistoryOpen,
+  practiceSetsFromDetail,
+  stashMpPractice,
+} from "../../game/mpPractice";
 import type { MpAuth } from "./MultiplayerScreen";
 import { MpQuestionReview, MpStandingsList } from "./MpMatchResults";
 import { formatDateTime } from "../historyFormat";
@@ -211,6 +216,13 @@ export function MpHistoryScreen({
     }
   }, []);
 
+  // practice-session → match-detail handoff (sessionStorage, consumed once)
+  useEffect(() => {
+    if (!identity) return;
+    const req = consumeMpHistoryOpen();
+    if (req) void openMatch(req.matchId, req.from);
+  }, [identity, openMatch]);
+
   /* ------------------------------ filtering ------------------------------- */
 
   const visible = entries
@@ -246,6 +258,11 @@ export function MpHistoryScreen({
   const prevArchiveMatch = detailIdx > 0 ? archiveByIndex[detailIdx - 1] : null;
   const nextArchiveMatch =
     detailIdx >= 0 && detailIdx < archiveByIndex.length - 1 ? archiveByIndex[detailIdx + 1] : null;
+
+  // practice sets for the open match detail (completed matches only)
+  const detailPractice =
+    detail && detail.match.status === "completed" ? practiceSetsFromDetail(detail.match) : null;
+  const missedCount = detailPractice?.missed.length ?? 0;
 
   /* -------------------------------- render --------------------------------- */
 
@@ -311,6 +328,23 @@ export function MpHistoryScreen({
             <h1>Match history</h1>
             <p className="lede">Every multiplayer match you played — across all your rooms.</p>
           </section>
+
+          <div className="mp-hist-navlinks" aria-label="Multiplayer learning">
+            <button
+              type="button"
+              className="btn-ghost tactile"
+              onClick={() => dispatch({ type: "navigate", screen: "mpStats" })}
+            >
+              <Trophy size={15} aria-hidden="true" /> Progress
+            </button>
+            <button
+              type="button"
+              className="btn-ghost tactile"
+              onClick={() => dispatch({ type: "navigate", screen: "mpMistakes" })}
+            >
+              <History size={15} aria-hidden="true" /> Mistakes
+            </button>
+          </div>
 
           <div className="mp-hist-controls">
             <label className="mp-hist-search">
@@ -639,6 +673,42 @@ export function MpHistoryScreen({
                 {detail.match.review && <MpQuestionReview review={detail.match.review} />}
               </section>
 
+              {detailPractice?.deckId && detailPractice.all.length > 0 && (
+                <section className="mp-practice-cta" aria-label="Practice this match">
+                  {missedCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-primary tactile"
+                        onClick={() => startPractice("missed")}
+                      >
+                        Practice {missedCount} missed question{missedCount === 1 ? "" : "s"}
+                      </button>
+                      {detailPractice.all.length > missedCount && (
+                        <button
+                          type="button"
+                          className="btn-secondary tactile"
+                          onClick={() => startPractice("all")}
+                        >
+                          Review all {detailPractice.all.length} questions
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="mp-hist-perfect">Clean sweep — no missed questions.</p>
+                      <button
+                        type="button"
+                        className="btn-secondary tactile"
+                        onClick={() => startPractice("all")}
+                      >
+                        Review all {detailPractice.all.length} questions
+                      </button>
+                    </>
+                  )}
+                </section>
+              )}
+
               <div className="mp-footer mp-footer--wrap">
                 {(prevArchiveMatch || nextArchiveMatch) && (
                   <div className="mp-hist-nav" aria-label="Browse matches in this room">
@@ -680,6 +750,27 @@ export function MpHistoryScreen({
       )}
     </main>
   );
+
+  function startPractice(which: "missed" | "all") {
+    const d = detail;
+    if (!d) return;
+    const sets = practiceSetsFromDetail(d.match);
+    const questions = which === "missed" ? sets.missed : sets.all;
+    if (!sets.deckId || questions.length === 0) return;
+    stashMpPractice({
+      deckId: sets.deckId,
+      all: sets.all,
+      returnScreen: "mpHistory",
+      matchId: d.match.id,
+      matchFrom: detailReturn,
+    });
+    dispatch({
+      type: "startMpPractice",
+      deckId: sets.deckId,
+      questions,
+      now: Date.now(),
+    });
+  }
 
   async function shareDetail() {
     const d = detail;

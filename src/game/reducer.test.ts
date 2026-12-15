@@ -335,3 +335,88 @@ describe("exitToLobby / restartRound", () => {
     expect(restarted.roundId).toBe(state.roundId + 1);
   });
 });
+
+describe("mpPractice rounds", () => {
+  const practiceQuestions = [
+    {
+      itemId: "i1",
+      prompt: "あ",
+      options: ["a", "i"],
+      answerIndex: 0,
+      answerLabel: "a",
+      itemLabel: "a",
+      originDeckId: "hiragana" as const,
+    },
+    {
+      itemId: "i2",
+      prompt: "い",
+      options: ["i", "u"],
+      answerIndex: 0,
+      answerLabel: "i",
+      itemLabel: "i",
+      originDeckId: "hiragana" as const,
+    },
+  ];
+
+  function startPractice(): AppState {
+    return appReducer(initialAppState(), {
+      type: "startMpPractice",
+      deckId: "hiragana",
+      questions: practiceQuestions,
+      now: NOW,
+    });
+  }
+
+  it("starts a dealt-question round on the mpPractice screen", () => {
+    const state = startPractice();
+    expect(state.screen).toBe("mpPractice");
+    expect(state.mode).toBe("mpPractice");
+    expect(state.deckId).toBe("hiragana");
+    // dealt questions are used verbatim — never rebuilt from the deck pool
+    expect(state.questions.map((q) => q.itemId)).toEqual(["i1", "i2"]);
+    expect(state.questions).toHaveLength(2);
+  });
+
+  it("ignores an empty question set", () => {
+    const state = initialAppState();
+    const next = appReducer(state, {
+      type: "startMpPractice",
+      deckId: "hiragana",
+      questions: [],
+      now: NOW,
+    });
+    expect(next).toBe(state);
+  });
+
+  it("answers flow through the normal pipeline and finish on mpPracticeDone", () => {
+    let state = startPractice();
+    state = appReducer(state, {
+      type: "answer",
+      optionIndex: 0,
+      now: NOW + 100,
+    });
+    expect(state.committed).toBe(true);
+    expect(state.answers).toHaveLength(1);
+    state = appReducer(state, { type: "advance", now: NOW + 200 });
+    expect(state.currentIndex).toBe(1);
+    state = appReducer(state, {
+      type: "answer",
+      optionIndex: 1,
+      now: NOW + 300,
+    });
+    state = appReducer(state, { type: "advance", now: NOW + 400 });
+    expect(state.screen).toBe("mpPracticeDone");
+    expect(state.roundEnded).toBe(true);
+    expect(state.correctCount).toBe(1);
+    expect(state.mistakes).toHaveLength(1);
+    expect(state.mistakes[0].itemId).toBe("i2");
+  });
+
+  it("restartRound replays the same dealt questions", () => {
+    const state = startPractice();
+    const restarted = appReducer(state, { type: "restartRound", now: NOW + 500 });
+    expect(restarted.screen).toBe("mpPractice");
+    expect(restarted.questions.map((q) => q.itemId)).toEqual(["i1", "i2"]);
+    expect(restarted.score).toBe(0);
+  });
+});
