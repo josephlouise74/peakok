@@ -9,6 +9,7 @@ import {
   LogOut,
   Play,
   RefreshCw,
+  RotateCcw,
   Share2,
   UserPlus,
   Users,
@@ -105,6 +106,56 @@ function clearStoredRoom(userId: string) {
   }
 }
 
+const RECENT_ROOMS_PREFIX = "pekok-mp-recent:";
+const RECENT_ROOMS_MAX = 5;
+
+interface RecentRoom {
+  roomId: string;
+  code: string;
+  name: string;
+  at: number;
+}
+
+function recentRoomsKey(userId: string) {
+  return `${RECENT_ROOMS_PREFIX}${userId}`;
+}
+
+function loadRecentRooms(userId: string): RecentRoom[] {
+  try {
+    const raw = window.localStorage.getItem(recentRoomsKey(userId));
+    const parsed = raw ? (JSON.parse(raw) as RecentRoom[]) : [];
+    return Array.isArray(parsed) ? parsed.filter((r) => r?.roomId && r?.code) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentRooms(userId: string, rooms: RecentRoom[]) {
+  try {
+    window.localStorage.setItem(recentRoomsKey(userId), JSON.stringify(rooms));
+  } catch {
+    // best-effort
+  }
+}
+
+function pushRecentRoom(userId: string, room: { id: string; code: string; name: string }) {
+  const rest = loadRecentRooms(userId).filter((r) => r.roomId !== room.id);
+  saveRecentRooms(
+    userId,
+    [{ roomId: room.id, code: room.code, name: room.name, at: Date.now() }, ...rest].slice(
+      0,
+      RECENT_ROOMS_MAX,
+    ),
+  );
+}
+
+function removeRecentRoom(userId: string, roomId: string) {
+  saveRecentRooms(
+    userId,
+    loadRecentRooms(userId).filter((r) => r.roomId !== roomId),
+  );
+}
+
 function inviteUrl(code: string): string {
   return `${getSiteUrl()}/?room=${encodeURIComponent(code)}`;
 }
@@ -134,6 +185,37 @@ function formatElapsed(ms: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/* ------------------------- verdict sound + haptics ------------------------ */
+
+let verdictAudioCtx: AudioContext | null = null;
+
+function playVerdictSound(correct: boolean) {
+  try {
+    verdictAudioCtx ??= new AudioContext();
+    const ctx = verdictAudioCtx;
+    if (ctx.state === "suspended") void ctx.resume();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(correct ? 660 : 220, now);
+    if (correct) osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.05, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (correct ? 0.22 : 0.3));
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  } catch {
+    // audio unavailable — stay silent
+  }
+  try {
+    navigator.vibrate?.(correct ? 18 : [25, 45, 25]);
+  } catch {
+    // haptics unsupported
+  }
+}
+
 export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerScreenProps) {
   const [view, setView] = useState<View>("home");
   const [identity, setIdentity] = useState<MpIdentity | null>(null);
@@ -147,6 +229,10 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [resultCopied, setResultCopied] = useState(false);
+  const [recentRooms, setRecentRooms] = useState<RecentRoom[]>([]);
+  // display names of peers who have a pick in-flight (presence payload)
+  const [answeringNames, setAnsweringNames] = useState<string[]>([]);
   const [channelStatus, setChannelStatus] = useState<string>("connecting");
 
   // create form
@@ -155,6 +241,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   const [createDeck, setCreateDeck] = useState<MpDeckId>("hiragana");
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [questionCount, setQuestionCount] = useState(20);
+  const [requireReady, setRequireReady] = useState(false);
 
   // join form
   const [joinCode, setJoinCode] = useState("");
@@ -180,7 +267,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const pollRef = useRef<number | null>(null);
+  const pollInflightRef = useRef(false);
   const identityRef = useRef<MpIdentity | null>(null);
+  const meRef = useRef<MpMember | null>(null);
   const roomRef = useRef<MpRoom | null>(null);
   const matchRef = useRef<MpMatchInfo | null>(null);
   const viewRef = useRef<View>("home");
@@ -196,6 +285,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
 
   useEffect(() => {
     identityRef.current = identity;
+    meRef.current = me;
     roomRef.current = room;
     matchRef.current = match;
     viewRef.current = view;
@@ -294,7 +384,17 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     channel
       .on("broadcast", { event: "lobby" }, ({ payload }) => {
         const p = payload as { state?: MpRoomState };
-        if (p.state) applyRoomState(p.state);
+        if (p.state) {
+          // the sender's payload carries THEIR isSelf/member — re-derive ours
+          // locally so peers never adopt the wrong "you"/ready/role state
+          const s = p.state;
+          const myId = meRef.current?.id;
+          applyRoomState({
+            ...s,
+            member: s.members.find((m) => m.id === myId) ?? s.member,
+            members: s.members.map((m) => ({ ...m, isSelf: m.id === myId })),
+          });
+        }
       })
       .on("broadcast", { event: "match_start" }, ({ payload }) => {
         const p = payload as { match?: Record<string, unknown> };
@@ -321,6 +421,23 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
           setStandings(p.standings.map(normalizeMatchPlayer));
         }
       })
+      .on("presence", { event: "sync" }, () => {
+        const state = channel.presenceState() as unknown as Record<string, Record<string, unknown>>;
+        const names = new Set<string>();
+        for (const topic of Object.values(state)) {
+          for (const entry of Object.values(topic)) {
+            // presenceState shape varies by realtime-js version: values are
+            // either payload objects or arrays of { payload } wrappers
+            const items = Array.isArray(entry) ? entry : [entry];
+            for (const it of items) {
+              const rec = it as { payload?: Record<string, unknown> } & Record<string, unknown>;
+              const p = (rec.payload ?? rec) as { name?: string; answering?: boolean };
+              if (p?.answering === true && typeof p.name === "string") names.add(p.name);
+            }
+          }
+        }
+        setAnsweringNames([...names]);
+      })
       .on("broadcast", { event: "match_end" }, ({ payload }) => {
         const p = payload as {
           standings?: Record<string, unknown>[];
@@ -339,6 +456,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
           );
         recordResultsOnce();
         setView("results");
+        // pull room_state so the per-question review payload arrives now
+        // instead of waiting for the next reconciliation poll
+        void refreshState();
       })
       .subscribe((status, err) => {
         setChannelStatus(
@@ -349,8 +469,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
         }
       });
 
-    // presence for connection display
-    void channel.track({ name: me?.displayName ?? "player" }).catch(() => {});
+    // presence for connection display + peer "locked in" indicators
+    void channel.track({ name: me?.displayName ?? "player", answering: false }).catch(() => {});
 
     return () => {
       void channel.untrack();
@@ -374,15 +494,31 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     };
   }, [view]);
 
+  // Adaptive reconciliation poll: realtime is the primary delivery path.
+  // Lobby stays at 10s (social freshness for joins/readies); in-match a
+  // healthy channel backs off to 30s and a degraded one tightens to 5s.
+  // Single-flight guard prevents overlapping room_state requests.
   useEffect(() => {
     if (!identity || !roomRef.current) return;
+    const interval =
+      view === "lobby"
+        ? 10_000
+        : channelStatus === "connected"
+          ? 30_000
+          : channelStatus === "connecting"
+            ? 10_000
+            : 5_000;
     pollRef.current = window.setInterval(() => {
-      void refreshState();
-    }, 10_000);
+      if (pollInflightRef.current) return;
+      pollInflightRef.current = true;
+      void refreshState().finally(() => {
+        pollInflightRef.current = false;
+      });
+    }, interval);
     return () => {
       if (pollRef.current !== null) window.clearInterval(pollRef.current);
     };
-  }, [identity, room?.id, refreshState]);
+  }, [identity, room?.id, refreshState, channelStatus, view]);
 
   /* --------------------------- broadcast helpers -------------------------- */
 
@@ -418,39 +554,60 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
 
   /* ------------------------------ resume ---------------------------------- */
 
+  // Rejoins a room the caller already belongs to (stored room or recent list).
+  // Returns false when the room is gone or membership was lost.
+  async function resumeRoom(roomId: string): Promise<boolean> {
+    const id = identityRef.current;
+    if (!id) return false;
+    try {
+      const raw = await mpApi<Record<string, unknown>>(id.client, {
+        action: "room_state",
+        roomId,
+      });
+      const s: MpRoomState = {
+        room: normalizeRoom(raw.room as Record<string, unknown>),
+        member: normalizeMember(raw.member as Record<string, unknown>),
+        members: (raw.members as Record<string, unknown>[]).map(normalizeMember),
+        match: raw.match ? normalizeMatch(raw.match as Record<string, unknown>) : null,
+        serverTime: String(raw.serverTime ?? ""),
+      };
+      applyRoomState(s);
+      storeRoom(id.userId, s.room);
+      pushRecentRoom(id.userId, s.room);
+      if (s.room.status === "waiting" || s.room.status === "starting") setView("lobby");
+      else if (s.room.status === "in_progress" && s.match) setView("match");
+      else setView("results");
+      return true;
+    } catch {
+      const stored = loadStoredRoom(id.userId);
+      if (stored?.roomId === roomId) clearStoredRoom(id.userId);
+      removeRecentRoom(id.userId, roomId);
+      return false;
+    }
+  }
+
   useEffect(() => {
     if (!identity || view !== "home") return;
     const stored = loadStoredRoom(identity.userId);
     if (!stored) return;
     let alive = true;
-    (async () => {
-      try {
-        const raw = await mpApi<Record<string, unknown>>(identity.client, {
-          action: "room_state",
-          roomId: stored.roomId,
-        });
-        if (!alive) return;
-        const s: MpRoomState = {
-          room: normalizeRoom(raw.room as Record<string, unknown>),
-          member: normalizeMember(raw.member as Record<string, unknown>),
-          members: (raw.members as Record<string, unknown>[]).map(normalizeMember),
-          match: raw.match ? normalizeMatch(raw.match as Record<string, unknown>) : null,
-          serverTime: String(raw.serverTime ?? ""),
-        };
-        applyRoomState(s);
-        storeRoom(identity.userId, s.room);
-        if (s.room.status === "waiting" || s.room.status === "starting") setView("lobby");
-        else if (s.room.status === "in_progress" && s.match) setView("match");
-        else setView("results");
-      } catch {
-        clearStoredRoom(identity.userId);
+    void resumeRoom(stored.roomId).then((ok) => {
+      if (!ok && alive) {
+        setRoom(null);
+        setView("home");
       }
-    })();
+    });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identity]);
+
+  // recent rooms list follows the signed-in identity
+  useEffect(() => {
+    queueMicrotask(() => setRecentRooms(identity ? loadRecentRooms(identity.userId) : []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity?.userId]);
 
   /* ---------------------------- invite link ------------------------------- */
 
@@ -484,12 +641,15 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
         deckId: createDeck,
         questionCount: resolveMpQuestionCount(createDeck, questionCount),
         maxPlayers,
+        requireReady,
       });
       const r = normalizeRoom(raw.room as Record<string, unknown>);
       setRoom(r);
       setMe(normalizeMember(raw.member as Record<string, unknown>));
       setMembers([normalizeMember(raw.member as Record<string, unknown>)]);
       storeRoom(identity.userId, r);
+      pushRecentRoom(identity.userId, r);
+      setRecentRooms(loadRecentRooms(identity.userId));
       setView("lobby");
       // strip invite param if present
       if (window.location.search.includes("room=")) {
@@ -517,6 +677,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       setRoom(r);
       setMe(normalizeMember(raw.member as Record<string, unknown>));
       storeRoom(identity.userId, r);
+      pushRecentRoom(identity.userId, r);
+      setRecentRooms(loadRecentRooms(identity.userId));
       await refreshState();
       setView(r.status === "waiting" ? "lobby" : "match");
       if (window.location.search.includes("room=")) {
@@ -540,6 +702,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       // best-effort
     }
     clearStoredRoom(id.userId);
+    removeRecentRoom(id.userId, r.id);
+    setRecentRooms(loadRecentRooms(id.userId));
     setRoom(null);
     setMatch(null);
     setMembers([]);
@@ -556,6 +720,49 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       await broadcastLobby();
     } catch (e) {
       setError(apiMessage(e));
+    }
+  }
+
+  async function toggleRequireReady() {
+    const id = identity;
+    const r = room;
+    if (!id || !r) return;
+    try {
+      await mpApi(id.client, {
+        action: "update_settings",
+        roomId: r.id,
+        requireReady: r.settings.requireReady !== true,
+      });
+      await broadcastLobby();
+    } catch (e) {
+      setError(apiMessage(e));
+    }
+  }
+
+  async function playAgain() {
+    const id = identity;
+    const r = room;
+    if (!id || !r || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await mpApi(id.client, { action: "rematch", roomId: r.id });
+      // server broadcasts lobby to all members; pull authoritative state too
+      await refreshState();
+      setMatch(null);
+      setQuestions([]);
+      setQIndex(0);
+      setAnswerLog([]);
+      setLastPick(null);
+      setPendingPick(null);
+      setFinishedWaiting(false);
+      submittedRef.current = false;
+      resultsRecordedRef.current = false;
+      setView("lobby");
+    } catch (e) {
+      setError(apiMessage(e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -638,6 +845,32 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     copyInvite();
   }
 
+  async function shareResult() {
+    const m = matchRef.current;
+    const r = roomRef.current;
+    if (!m) return;
+    const deck = r ? (getDeck(r.settings.deckId)?.name ?? r.settings.deckId) : "speedrun";
+    const rank = standings.findIndex((p) => p.id === myPlayer?.id);
+    const rankLabel = rank >= 0 ? `, rank #${rank + 1}` : "";
+    const text = `I scored ${score.toLocaleString()} pts${rankLabel} in a Pekok Nihongo multiplayer match (${m.questionCount} questions, ${deck}).`;
+    const title = "Pekok Nihongo — match result";
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch {
+        // cancelled — fall through to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard?.writeText(text);
+      setResultCopied(true);
+      window.setTimeout(() => setResultCopied(false), 1600);
+    } catch {
+      // clipboard unavailable
+    }
+  }
+
   /* ---------------------------- invite link ------------------------------- */
 
   useEffect(() => {
@@ -680,6 +913,10 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     // resolves; correctness is NOT shown until the server verdict arrives.
     setPendingPick({ qi: qIndex, optionIndex });
     setAnswering(true);
+    // presence "locked in" — peers see an answering indicator until verdict lands
+    void channelRef.current
+      ?.track({ name: me?.displayName ?? "player", answering: true })
+      .catch(() => {});
 
     const responseMs = Math.max(0, now - qStart);
     const chosen = optionIndex !== null ? q.options[optionIndex] : "—";
@@ -696,6 +933,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
         responseMs,
       });
       const isCorrect = raw.isCorrect === true;
+      playVerdictSound(isCorrect);
       const answerLabel = typeof raw.answerLabel === "string" ? raw.answerLabel : q.itemLabel;
       setLastPick({
         correct: isCorrect,
@@ -751,6 +989,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       submittedRef.current = false;
       setAnswering(false);
       setPendingPick(null);
+      void channelRef.current
+        ?.track({ name: me?.displayName ?? "player", answering: false })
+        .catch(() => {});
     }
 
     // advance after a short feedback beat — ONLY when the server recorded
@@ -763,6 +1004,26 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       }, 500);
     }
   }
+
+  // keyboard shortcuts: 1-4 / A-D pick an option while a question is live
+  useEffect(() => {
+    if (view !== "match" || !currentQuestion || lastPick || finishedWaiting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"))
+        return;
+      const key = e.key.toLowerCase();
+      const idx = /^[1-4]$/.test(key) ? Number(key) - 1 : { a: 0, b: 1, c: 2, d: 3 }[key];
+      if (idx === undefined || idx >= currentQuestion.options.length) return;
+      if (pendingPick || answering || submittedRef.current) return;
+      e.preventDefault();
+      void answer(idx, Date.now());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, currentQuestion, qIndex, lastPick, finishedWaiting, pendingPick, answering]);
 
   const score = myPlayer?.score ?? 0;
   const correctCount = myPlayer?.correct_count ?? 0;
@@ -861,6 +1122,27 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
               <ChevronRight className="mode-card__chevron" size={20} aria-hidden="true" />
             </button>
           </div>
+          {recentRooms.length > 0 && (
+            <section className="mp-recent" aria-label="Recent rooms">
+              <h2 className="mp-recent__title">Recent rooms</h2>
+              <ul className="mp-recent__list">
+                {recentRooms.map((r) => (
+                  <li key={r.roomId} className="mp-recent__item">
+                    <span className="mp-recent__name">{r.name}</span>
+                    <code className="mp-recent__code">{r.code}</code>
+                    <button
+                      type="button"
+                      className="btn-secondary tactile"
+                      onClick={() => void resumeRoom(r.roomId)}
+                      disabled={!identity}
+                    >
+                      Rejoin
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="mp-footer">
             <button
               type="button"
@@ -943,6 +1225,14 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                 <option value={10}>10</option>
                 <option value={20}>20 (or deck max)</option>
               </select>
+            </label>
+            <label className="mp-check">
+              <input
+                type="checkbox"
+                checked={requireReady}
+                onChange={(e) => setRequireReady(e.target.checked)}
+              />
+              <span>Require everyone to ready up before start</span>
             </label>
           </section>
           <div className="mp-footer">
@@ -1110,12 +1400,26 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                   <button type="button" className="btn-secondary tactile" onClick={shareInvite}>
                     <Share2 size={16} aria-hidden="true" /> Share
                   </button>
+                  {me?.role === "host" && view === "lobby" && (
+                    <button
+                      type="button"
+                      className="btn-ghost tactile"
+                      onClick={toggleRequireReady}
+                    >
+                      {room.settings.requireReady ? "Ready gate: on" : "Ready gate: off"}
+                    </button>
+                  )}
                   {me?.role === "host" && (
                     <button
                       type="button"
                       className="btn-primary tactile"
                       onClick={startMatch}
-                      disabled={busy || members.length < 2}
+                      disabled={
+                        busy ||
+                        members.length < 2 ||
+                        (room.settings.requireReady === true &&
+                          members.some((m) => m.status !== "left" && !m.isReady))
+                      }
                     >
                       <Play size={16} aria-hidden="true" /> Start match
                     </button>
@@ -1147,6 +1451,10 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                 {members.length < 2 && me?.role === "host" && (
                   <p className="lobby-hint">Waiting for at least one more player…</p>
                 )}
+                {room.settings.requireReady === true &&
+                  members.some((m) => m.status !== "left" && !m.isReady) && (
+                    <p className="lobby-hint">Ready gate on — everyone must ready up first.</p>
+                  )}
               </section>
             </>
           )}
@@ -1157,7 +1465,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                 <span>
                   Q {Math.min(qIndex + 1, match.questionCount)}/{match.questionCount}
                 </span>
-                <span>{score.toLocaleString()} pts</span>
+                <span key={score} className="mp-score-pop">
+                  {score.toLocaleString()} pts
+                </span>
                 <span>{correctCount} correct</span>
                 {match.startedAt && (
                   <span>
@@ -1201,6 +1511,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                       Checking your answer…
                     </p>
                   )}
+                  <p className="mp-keys-hint">Keys 1–4 / A–D answer</p>
                 </div>
               )}
               {lastPick && currentQuestion && (
@@ -1224,6 +1535,12 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                     <li key={p.id} className={p.id === myPlayer?.id ? "is-self" : ""}>
                       <span>
                         {i + 1}. {p.displayName ?? p.display_name}
+                        {answeringNames.includes(p.displayName ?? p.display_name ?? "") && (
+                          <em className="mp-answering" title="answering…">
+                            {" "}
+                            · locked in
+                          </em>
+                        )}
                       </span>
                       <span className="mp-standing__meta">
                         {p.score.toLocaleString()} pts · {p.answered_count ?? 0}/
@@ -1240,18 +1557,59 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
             <section className="mp-results">
               <h2>{match.status === "completed" ? "Match results" : "Match ended"}</h2>
               <ol className="mp-results__list">
-                {(standings.length > 0 ? standings : (match.standings ?? [])).map((p, i) => (
-                  <li key={p.id} className={p.id === myPlayer?.id ? "is-self" : ""}>
-                    <span className="mp-rank">#{p.rank ?? i + 1}</span>
-                    <span className="mp-name">{p.displayName ?? p.display_name}</span>
-                    <span className="mp-score">{p.score.toLocaleString()} pts</span>
-                    <span className="mp-acc">
-                      {p.correct_count ?? 0}/{p.answered_count ?? 0}
-                    </span>
-                  </li>
-                ))}
+                {[...(standings.length > 0 ? standings : (match.standings ?? []))]
+                  .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || b.score - a.score)
+                  .map((p, i) => (
+                    <li key={p.id} className={p.id === myPlayer?.id ? "is-self" : ""}>
+                      <span className="mp-rank">#{p.rank ?? i + 1}</span>
+                      <span className="mp-name">{p.displayName ?? p.display_name}</span>
+                      <span className="mp-score">{p.score.toLocaleString()} pts</span>
+                      <span className="mp-acc">
+                        {p.correct_count ?? 0}/{p.answered_count ?? 0}
+                      </span>
+                    </li>
+                  ))}
               </ol>
+              {match.review && match.review.length > 0 && (
+                <section className="mp-review" aria-label="Question review">
+                  <h2>Question review</h2>
+                  <ol className="mp-review__list">
+                    {match.review.map((q) => (
+                      <li key={q.index} className="mp-review__item">
+                        <p className="mp-review__prompt font-kana">
+                          {q.index + 1}. {q.prompt}
+                        </p>
+                        <p className="mp-review__answer">Answer: {q.answerLabel ?? "—"}</p>
+                        <ul className="mp-review__picks">
+                          {q.picks.map((p, i) => (
+                            <li key={i} className={p.isCorrect ? "mp-correct" : "mp-wrong"}>
+                              {p.name}: {p.optionLabel}
+                              {p.isCorrect ? " ✓" : " ✗"}
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
               <div className="mp-footer">
+                <button
+                  type="button"
+                  className="btn-primary tactile"
+                  onClick={() => void shareResult()}
+                >
+                  <Share2 size={16} aria-hidden="true" />{" "}
+                  {resultCopied ? "Copied!" : "Share result"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary tactile"
+                  onClick={() => void playAgain()}
+                  disabled={busy}
+                >
+                  <RotateCcw size={16} aria-hidden="true" /> Play again
+                </button>
                 <button
                   type="button"
                   className="btn-secondary tactile"

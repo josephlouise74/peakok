@@ -17,6 +17,8 @@ export interface MpRoomSettings {
   deckId: MpDeckId;
   questionCount: number;
   maxPlayers: number;
+  /** opt-in: host can only start once every active member is ready */
+  requireReady?: boolean;
 }
 
 export interface MpRoom {
@@ -62,6 +64,24 @@ export interface MpMatchPlayer {
   finished_at?: string | null;
 }
 
+export interface MpReviewPick {
+  name: string;
+  optionIndex: number | null;
+  optionLabel: string;
+  isCorrect: boolean;
+  responseMs: number;
+}
+
+export interface MpReviewQuestion {
+  index: number;
+  prompt: string;
+  itemLabel: string;
+  options: string[];
+  answerIndex: number | null;
+  answerLabel: string | null;
+  picks: MpReviewPick[];
+}
+
 export interface MpMatchInfo {
   id: string;
   status: string;
@@ -76,6 +96,8 @@ export interface MpMatchInfo {
   questions?: MpPublicQuestion[] | null;
   standings?: MpMatchPlayer[];
   me?: MpMatchPlayer | null;
+  /** per-question review — only present on completed matches */
+  review?: MpReviewQuestion[] | null;
 }
 
 export interface MpRoomState {
@@ -146,6 +168,7 @@ export function normalizeRoom(raw: Record<string, unknown>): MpRoom {
       deckId: isMpDeckId(settings.deckId) ? settings.deckId : "hiragana",
       questionCount: Number(settings.questionCount) || 20,
       maxPlayers: Number(settings.maxPlayers) || 4,
+      requireReady: settings.requireReady === true,
     },
     hasPasscode: raw.hasPasscode === true,
     hostUserId: String(raw.hostUserId),
@@ -199,8 +222,10 @@ export function normalizeMatch(raw: Record<string, unknown>): MpMatchInfo {
       deckId: isMpDeckId(settings.deckId) ? settings.deckId : "hiragana",
       questionCount: Number(settings.questionCount) || 20,
       maxPlayers: Number(settings.maxPlayers) || 4,
+      requireReady: settings.requireReady === true,
     },
     questions: normalizeMpQuestions(raw.questions) ?? null,
+    review: Array.isArray(raw.review) ? (raw.review as MpReviewQuestion[]) : null,
     standings: Array.isArray(raw.standings)
       ? (raw.standings as Record<string, unknown>[]).map(normalizeMatchPlayer)
       : undefined,

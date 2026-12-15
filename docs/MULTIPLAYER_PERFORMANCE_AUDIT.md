@@ -127,3 +127,62 @@ captured broadcast frame on the websocket. Metrics are printed as
   counts); per-answer events were rejected to avoid leaking correctness.
 - Compat `rooms-api` deploy must ship **after** the site (seed still sent
   until then — unchanged from previous task).
+
+---
+
+## Phase 2 — RPC answer path, local JWT verify, adaptive sync (current)
+
+### Backend
+
+- **`submit_answer` → `submit_mp_answer` RPC** (`drizzle/migrations/0007_submit_answer_rpc.sql`):
+  validation + answer insert + player/member updates + standings readback in
+  **one transaction, one round trip**. Measured post-deploy (`mp-perf-probe.mjs`,
+  n=20): **p50 ≈ 197–213 ms, p95 ≈ 914–1102 ms** (vs 943/1824 baseline).
+  Legacy TS path retained as fallback for pre-migration deploys and matches
+  without a stored `answer_key` (`error: "legacy"`).
+- **Local JWT verification**: `authenticate()` tries `db.auth.getClaims(token)`
+  (JWKS verify — no GoTrue round trip); `auth.getUser()` remains the fallback
+  for legacy HS256 projects and for the per-player anonymity check inside
+  `finalizeMatch`.
+- **Server lobby broadcasts**: `join_room`, `leave_room`, `set_ready`,
+  `update_settings`, and `rematch` now emit a sanitized `lobby` event via
+  `scheduleLobbyBroadcast` (waitUntil-wrapped). Peers no longer depend on the
+  reconciliation poll for membership/readiness changes. `matchInfoFor()`
+  shares the match/standings/review block between `room_state` and broadcasts.
+- **`match_index` increments per match** (`start_match` uses `latest+1`,
+  23505 race returns the winner) so rematches keep answers/standings isolated.
+
+### Client
+
+- **Adaptive reconciliation poll**: lobby 10 s; in-match 30 s when the channel
+  is healthy, 10 s while connecting, 5 s when degraded — with a single-flight
+  guard. Realtime remains the primary delivery path.
+- **Lobby broadcast isSelf fix**: peers re-derive their own member/`isSelf`
+  from the members list — previously a peer could adopt the sender's
+  "you"/ready/role state until the next poll.
+- **Presence "locked in"**: `channel.track({name, answering})` toggles on
+  pick submit/clear; peers see a "· locked in" marker in live standings.
+- **Keyboard shortcuts**: 1–4 / A–D answer while a question is live.
+- **Verdict sound + haptics**: subtle WebAudio blip + `navigator.vibrate` on
+  correct/incorrect.
+- **Score pop** animation on score change; **share result** (navigator.share →
+  clipboard fallback); **recent rooms** list (localStorage, per user, rejoin
+  via `room_state`).
+
+### New actions
+
+- `rematch` — completed room → waiting lobby (members reset to unready,
+  `match_index+1` on next start). Any member may trigger; host still starts.
+- `requireReady` room setting — create-form checkbox + host lobby toggle;
+  `start_match` rejects with `not_ready` until all active members are ready.
+- **Per-question review** — `room_state` returns `match.review` for completed
+  matches (prompt, correct answer label, every player's pick + correctness +
+  response ms). Rendered on the results screen.
+
+### Verified
+
+- `submit_answer` E2E: click→pending **72 ms**, click→feedback **458–588 ms**,
+  peer standings **~709 ms** with polls aborted.
+- `npm run verify` clean; `npm run build` clean; multiplayer spec 4/4;
+  chromium suite 62/65 (3 failures = Supabase anonymous-auth rate limit,
+  unrelated — spec re-verified 4/4 in isolation).

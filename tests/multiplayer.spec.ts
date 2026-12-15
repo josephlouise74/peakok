@@ -286,10 +286,18 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
     // MutationObserver catches even sub-frame flashes that expect-polling
     // could theoretically miss.
     await guest.evaluate(() => {
-      (window as unknown as { __pendingSeen?: boolean }).__pendingSeen = false;
+      const w = window as unknown as {
+        __pendingSeen?: boolean;
+        __pendingAt?: number;
+        __clickAt?: number;
+      };
+      w.__pendingSeen = false;
+      w.__pendingAt = 0;
+      w.__clickAt = 0;
       new MutationObserver(() => {
-        if (document.querySelector(".mp-option--pending")) {
-          (window as unknown as { __pendingSeen?: boolean }).__pendingSeen = true;
+        if (document.querySelector(".mp-option--pending") && !w.__pendingSeen) {
+          w.__pendingSeen = true;
+          w.__pendingAt = performance.now();
         }
       }).observe(document.body, {
         subtree: true,
@@ -300,14 +308,28 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
     });
     const gOpt = guest.locator(".mp-option").first();
     const g0 = Date.now();
+    // stamp click time on the page clock — pending now resolves in ~200ms,
+    // too fast for expect-polling to catch reliably; the observer record is
+    // the authoritative "pending was shown" signal.
+    await guest.evaluate(() => {
+      (window as unknown as { __clickAt?: number }).__clickAt = performance.now();
+    });
     await gOpt.click();
-    await expect(guest.locator(".mp-option--pending")).toBeVisible({ timeout: 2_000 });
-    note("guestClickToPendingMs", Date.now() - g0);
     // rapid second tap while pending must be ignored (buttons disabled)
-    await gOpt.click({ timeout: 400 }).catch(() => {});
+    await gOpt.click({ timeout: 300 }).catch(() => {});
     await expect(guest.locator(".mp-feedback")).toBeVisible({ timeout: 20_000 });
+    const pending = await guest.evaluate(() => {
+      const w = window as unknown as {
+        __pendingSeen?: boolean;
+        __pendingAt?: number;
+        __clickAt?: number;
+      };
+      return { seen: w.__pendingSeen === true, ms: (w.__pendingAt ?? 0) - (w.__clickAt ?? 0) };
+    });
+    expect(pending.seen, "pending option state must render after click").toBe(true);
+    note("guestClickToPendingMs", Math.round(pending.ms));
     note("guestClickToFeedbackMs", Date.now() - g0);
-    expect(metrics.guestClickToPendingMs).toBeLessThan(1_000);
+    expect(pending.ms).toBeLessThan(1_000);
 
     // --- host answers Q1; guest must see peer progress via broadcast ---
     // Block the guest's reconciliation poll entirely: if standings still

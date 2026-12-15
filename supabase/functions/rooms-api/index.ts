@@ -68,6 +68,7 @@ const ACTIONS = new Set([
   "finish_match",
   "end_match",
   "match_state",
+  "rematch",
 ]);
 
 function json(body: unknown, status = 200): Response {
@@ -159,6 +160,19 @@ interface Caller {
 async function authenticate(req: Request, db: SupabaseClient): Promise<Caller | Response> {
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return err("unauthorized", "Missing access token", 401);
+  // Fast path: verify the JWT locally against the project JWKS — signature,
+  // expiry, issuer and audience are all checked without a GoTrue round trip.
+  // `sub` and `is_anonymous` are top-level claims (verified on this project).
+  // Falls back to auth.getUser() for legacy HS256 projects without JWKS.
+  const { data: claims, error: cErr } = await db.auth.getClaims(token);
+  const c = claims?.claims as Record<string, unknown> | undefined;
+  if (!cErr && c?.sub) {
+    return {
+      userId: String(c.sub),
+      isAnonymous: c.is_anonymous === true,
+      token,
+    };
+  }
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) return err("unauthorized", "Invalid or expired session", 401);
   return {
@@ -373,6 +387,8 @@ async function getMemberByUserId(db: SupabaseClient, roomId: string, userId: str
 
 interface MatchRow {
   id: string;
+  room_id?: string;
+  match_index?: number;
   status: string;
   seed: string;
   question_count: number;
@@ -511,12 +527,7 @@ function publicStandings(players: Record<string, unknown>[]): PublicStanding[] {
   }));
 }
 
-async function broadcastRoom(
-  roomId: string,
-  event: string,
-  payload: unknown,
-  callerToken: string,
-) {
+async function broadcastRoom(roomId: string, event: string, payload: unknown, callerToken: string) {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   if (!supabaseUrl || !anonKey) return;
@@ -543,15 +554,8 @@ async function broadcastRoom(
 
 /** Fire-and-forget broadcast: never delays the action's response. Falls back
  *  to awaiting when the Edge runtime doesn't expose waitUntil. */
-function scheduleBroadcast(
-  roomId: string,
-  event: string,
-  payload: unknown,
-  callerToken: string,
-) {
-  const rt = (
-    globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }
-  ).EdgeRuntime;
+function scheduleBroadcast(roomId: string, event: string, payload: unknown, callerToken: string) {
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
   const p = broadcastRoom(roomId, event, payload, callerToken);
   if (rt?.waitUntil) rt.waitUntil(p);
   else void p;
@@ -568,11 +572,7 @@ async function standings(db: SupabaseClient, matchId: string) {
   return data ?? [];
 }
 
-async function finalizeMatch(
-  db: SupabaseClient,
-  matchId: string,
-  callerToken?: string,
-) {
+async function finalizeMatch(db: SupabaseClient, matchId: string, callerToken?: string) {
   const { data: match } = await db
     .from("multiplayer_matches")
     .select("*")
@@ -721,7 +721,13 @@ async function handleCreateRoom(db: SupabaseClient, caller: Caller, body: Record
         passcode_salt: passcodeSalt,
         host_user_id: caller.userId,
         status: "waiting",
-        settings: { mode: "speedrun", deckId, questionCount, maxPlayers },
+        settings: {
+          mode: "speedrun",
+          deckId,
+          questionCount,
+          maxPlayers,
+          requireReady: body.requireReady === true,
+        },
         created_by: caller.userId,
         expires_at: expiresAt,
       })
@@ -808,6 +814,7 @@ async function handleJoinRoom(
       .from("multiplayer_room_players")
       .update({ last_seen_at: new Date().toISOString() })
       .eq("id", existing.id);
+    scheduleLobbyBroadcast(db, swept.id, caller);
     return json({
       room: publicRoom(swept),
       member: publicMember(existing, caller.userId),
@@ -869,15 +876,18 @@ async function handleJoinRoom(
   if (error) {
     if (error.code === "23505") {
       const again = await getMember(db, swept.id, caller.userId);
-      if (again)
+      if (again) {
+        scheduleLobbyBroadcast(db, swept.id, caller);
         return json({
           room: publicRoom(swept),
           member: publicMember(again, caller.userId),
           rejoined: true,
         });
+      }
     }
     return err("db_error", "Could not join room", 500);
   }
+  scheduleLobbyBroadcast(db, swept.id, caller);
   return json({
     room: publicRoom(swept),
     member: publicMember(member as MemberRow, caller.userId),
@@ -904,29 +914,7 @@ async function handleRoomState(db: SupabaseClient, caller: Caller, body: Record<
     .eq("id", member.id);
 
   const members = await listMembers(db, room.id);
-  const match = await latestMatch(db, room.id);
-  let matchInfo = null;
-  if (match && (room.status === "in_progress" || room.status === "completed")) {
-    const players = await standings(db, match.id);
-    const { data: meRow } = await db
-      .from("multiplayer_match_players")
-      .select("*")
-      .eq("match_id", match.id)
-      .eq("room_player_id", member.id)
-      .maybeSingle();
-    matchInfo = {
-      id: match.id,
-      status: match.status,
-      seed: match.questions ? null : match.seed,
-      questionCount: match.question_count,
-      startedAt: match.started_at,
-      endedAt: match.ended_at,
-      settings: match.settings_snapshot,
-      questions: match.questions ?? null,
-      standings: players,
-      me: meRow ?? null,
-    };
-  }
+  const matchInfo = await matchInfoFor(db, room, member.id);
   return json({
     room: publicRoom(room),
     member: publicMember(member, caller.userId),
@@ -937,6 +925,116 @@ async function handleRoomState(db: SupabaseClient, caller: Caller, body: Record<
     match: matchInfo,
     serverTime: new Date().toISOString(),
   });
+}
+
+/** Match block embedded in room_state / lobby broadcasts: standings, caller's
+ *  match-player row, and (for completed matches) the question review. */
+async function matchInfoFor(db: SupabaseClient, room: RoomRow, roomPlayerId: string) {
+  const match = await latestMatch(db, room.id);
+  if (!match || (room.status !== "in_progress" && room.status !== "completed")) return null;
+  const players = await standings(db, match.id);
+  const { data: meRow } = await db
+    .from("multiplayer_match_players")
+    .select("*")
+    .eq("match_id", match.id)
+    .eq("room_player_id", roomPlayerId)
+    .maybeSingle();
+  return {
+    id: match.id,
+    status: match.status,
+    seed: match.questions ? null : match.seed,
+    questionCount: match.question_count,
+    startedAt: match.started_at,
+    endedAt: match.ended_at,
+    settings: match.settings_snapshot,
+    questions: match.questions ?? null,
+    standings: players,
+    me: meRow ?? null,
+    review: match.status === "completed" ? await buildMatchReview(db, match) : null,
+  };
+}
+
+/** Fire-and-forget lobby broadcast: DB reads + send run under waitUntil so the
+ *  action response isn't delayed but the isolate stays alive until done. */
+function scheduleLobbyBroadcast(db: SupabaseClient, roomId: string, caller: Caller) {
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+  const p = broadcastLobbyState(db, roomId, caller).catch(() => {});
+  if (rt?.waitUntil) rt.waitUntil(p);
+  else void p;
+}
+
+/** Broadcast the full lobby/match state to the room after a membership or
+ *  readiness change — peers no longer depend on the polling interval for
+ *  join/leave/ready updates. `member`/`isSelf` are caller-relative; clients
+ *  re-derive their own identity from the members list. */
+async function broadcastLobbyState(db: SupabaseClient, roomId: string, caller: Caller) {
+  const room = await getRoom(db, roomId);
+  if (!room) return;
+  const members = await listMembers(db, roomId);
+  const member = await getMember(db, roomId, caller.userId);
+  const matchInfo = member ? await matchInfoFor(db, room, member.id) : null;
+  scheduleBroadcast(
+    roomId,
+    "lobby",
+    {
+      state: {
+        room: publicRoom(room),
+        member: member ? publicMember(member, caller.userId) : null,
+        members: members.map((m) => ({
+          ...publicMember(m, caller.userId),
+          status: effectiveStatus(m),
+        })),
+        match: matchInfo,
+        serverTime: new Date().toISOString(),
+      },
+      t: new Date().toISOString(),
+    },
+    caller.token,
+  );
+}
+
+/** Post-match question-by-question review: every player's pick vs the
+ *  canonical answer. Only built for completed matches — answer_key stays
+ *  server-side; clients receive labels/indexes, never the raw key. */
+async function buildMatchReview(db: SupabaseClient, match: MatchRow) {
+  const key = matchAnswerKey(match);
+  const qs = Array.isArray(match.questions) ? (match.questions as Record<string, unknown>[]) : null;
+  if (!key || !qs || qs.length === 0) return null;
+  const [{ data: answers }, { data: mps }] = await Promise.all([
+    db
+      .from("multiplayer_match_answers")
+      .select("match_player_id, question_index, option_index, is_correct, response_ms")
+      .eq("match_id", match.id),
+    db.from("multiplayer_match_players").select("id, display_name").eq("match_id", match.id),
+  ]);
+  const nameById = new Map((mps ?? []).map((p) => [String(p.id), String(p.display_name)]));
+  const picksByQ = new Map<number, Record<string, unknown>[]>();
+  for (const a of answers ?? []) {
+    const qi = Number(a.question_index);
+    const q = qs[qi];
+    if (!q) continue;
+    const opts = Array.isArray(q.options) ? (q.options as unknown[]) : [];
+    const oi =
+      a.option_index === null || a.option_index === undefined ? null : Number(a.option_index);
+    const list = picksByQ.get(qi) ?? [];
+    list.push({
+      name: nameById.get(String(a.match_player_id)) ?? "Player",
+      optionIndex: oi,
+      optionLabel: oi === null ? "—" : String(opts[oi] ?? `#${oi}`),
+      isCorrect: a.is_correct === true,
+      responseMs: Number(a.response_ms) || 0,
+    });
+    picksByQ.set(qi, list);
+  }
+  return qs.map((q, i) => ({
+    index: i,
+    prompt: typeof q.prompt === "string" ? q.prompt : "",
+    itemLabel: typeof q.itemLabel === "string" ? q.itemLabel : "",
+    options: Array.isArray(q.options) ? q.options : [],
+    answerIndex: key[i]?.i ?? null,
+    answerLabel: key[i]?.label ?? null,
+    picks: picksByQ.get(i) ?? [],
+  }));
 }
 
 async function handleLeaveRoom(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
@@ -955,6 +1053,7 @@ async function handleLeaveRoom(db: SupabaseClient, caller: Caller, body: Record<
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
       .eq("id", room.id);
   }
+  scheduleLobbyBroadcast(db, room.id, caller);
   return json({ ok: true });
 }
 
@@ -968,6 +1067,7 @@ async function handleSetReady(db: SupabaseClient, caller: Caller, body: Record<s
     .from("multiplayer_room_players")
     .update({ is_ready: ready, status: ready ? "ready" : "joined" })
     .eq("id", member.id);
+  scheduleLobbyBroadcast(db, room.id, caller);
   return json({ ok: true });
 }
 
@@ -1013,12 +1113,16 @@ async function handleUpdateSettings(
   if (typeof body.deckId === "string" && DECK_IDS.has(body.deckId)) {
     settingsPatch.deckId = body.deckId;
   }
+  if (typeof body.requireReady === "boolean") {
+    settingsPatch.requireReady = body.requireReady;
+  }
   if (Object.keys(settingsPatch).length > 0) {
     roomPatch.settings = { ...(room.settings as Record<string, unknown>), ...settingsPatch };
   }
   if (Object.keys(roomPatch).length === 1)
     return err("nothing_to_update", "No valid settings provided");
   await db.from("multiplayer_rooms").update(roomPatch).eq("id", room.id);
+  scheduleLobbyBroadcast(db, room.id, caller);
   const fresh = await getRoom(db, room.id);
   return json({ room: fresh ? publicRoom(fresh) : null });
 }
@@ -1037,6 +1141,10 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
   }
 
   const settings = room.settings as Record<string, unknown>;
+  // ready gate (opt-in room setting): everyone active must be ready
+  if (settings.requireReady === true && members.some((m) => m.is_ready !== true)) {
+    return err("not_ready", "All players must ready up before the match starts", 409);
+  }
   const deckId = String(settings.deckId ?? "hiragana");
   const questionCount = resolveMpQuestionCount(
     isMpDeckId(deckId) ? deckId : "hiragana",
@@ -1076,12 +1184,16 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
     return err("engine_error", "Could not initialize match questions", 500);
   }
 
-  // idempotent: if a match already exists for this room+index, return it
+  // idempotent: if a match already exists for this room+index, return it.
+  // match_index increments per match so rematches get fresh rows (answers,
+  // standings and review stay isolated per match).
+  const prior = await latestMatch(db, room.id);
+  const nextIndex = (prior?.match_index ?? 0) + 1;
   const { data: existing } = await db
     .from("multiplayer_matches")
     .select("*")
     .eq("room_id", room.id)
-    .eq("match_index", 1)
+    .eq("match_index", nextIndex)
     .maybeSingle();
   if (existing) {
     return json({
@@ -1101,7 +1213,7 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
     .from("multiplayer_matches")
     .insert({
       room_id: room.id,
-      match_index: 1,
+      match_index: nextIndex,
       seed: engineSeed,
       status: "in_progress",
       settings_snapshot: settings,
@@ -1112,7 +1224,30 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
     })
     .select("*")
     .single();
-  if (error) return err("db_error", "Could not start match", 500);
+  if (error) {
+    // concurrent start_match raced on (room_id, match_index) — return the winner
+    if (error.code === "23505") {
+      const { data: raced } = await db
+        .from("multiplayer_matches")
+        .select("*")
+        .eq("room_id", room.id)
+        .eq("match_index", nextIndex)
+        .maybeSingle();
+      if (raced) {
+        return json({
+          match: {
+            id: raced.id,
+            seed: raced.questions ? null : raced.seed,
+            questionCount: raced.question_count,
+            startedAt: raced.started_at,
+            questions: raced.questions ?? null,
+          },
+          room: publicRoom(room),
+        });
+      }
+    }
+    return err("db_error", "Could not start match", 500);
+  }
 
   // create match player rows for all active members
   for (const m of members) {
@@ -1140,18 +1275,23 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
   // server-authoritative match_start — every member enters the match view
   // with the same sanitized question set, even if the host's client broadcast
   // is lost. Match payload mirrors the API response shape.
-  scheduleBroadcast(room.id, "match_start", {
-    match: {
-      id: match.id,
-      seed: null,
-      questionCount: match.question_count,
-      startedAt: match.started_at,
-      endedAt: null,
-      settings: match.settings_snapshot,
-      questions: builtQuestions,
+  scheduleBroadcast(
+    room.id,
+    "match_start",
+    {
+      match: {
+        id: match.id,
+        seed: null,
+        questionCount: match.question_count,
+        startedAt: match.started_at,
+        endedAt: null,
+        settings: match.settings_snapshot,
+        questions: builtQuestions,
+      },
+      t: now.toISOString(),
     },
-    t: now.toISOString(),
-  }, caller.token);
+    caller.token,
+  );
 
   return json({
     match: {
@@ -1199,7 +1339,116 @@ async function handleMatchState(db: SupabaseClient, caller: Caller, body: Record
   });
 }
 
+interface SubmitAnswerRpcResult {
+  ok?: boolean;
+  error?: string;
+  http?: number;
+  player?: Record<string, unknown>;
+  finished?: boolean;
+  pending_active?: number;
+  isCorrect?: boolean;
+  answerLabel?: string;
+  accepted?: string[] | null;
+  room_id?: string;
+  match_id?: string;
+  standings?: Record<string, unknown>[];
+}
+
+const SUBMIT_ERROR_MESSAGES: Record<string, string> = {
+  not_found: "Match not found",
+  match_over: "Match is not in progress",
+  not_a_member: "You are not in this room",
+  disconnected: "Rejoin the room to continue",
+  not_in_match: "You are not in this match",
+  not_active: "Your match entry is closed",
+  invalid_question: "Invalid question index",
+  out_of_order: "Answers must be submitted in order",
+  match_window: "Outside the match window",
+  invalid_timing: "Invalid response time",
+  engine_error: "Match question data unavailable",
+  invalid_option: "Invalid option index",
+  duplicate: "Answer already recorded",
+};
+
 async function handleSubmitAnswer(
+  db: SupabaseClient,
+  caller: Caller,
+  body: Record<string, unknown>,
+) {
+  const t0 = Date.now();
+  const matchId = String(body.matchId ?? "");
+  if (!isUuid(matchId)) return err("invalid_match", "Invalid match id");
+  const qi = Number(body.questionIndex);
+  if (!Number.isInteger(qi)) return err("invalid_question", "Invalid question index");
+  let optionIndex: number | null;
+  if (body.optionIndex === null || body.optionIndex === undefined) {
+    optionIndex = null;
+  } else {
+    const n = Number(body.optionIndex);
+    // non-integer input must NOT degrade to a timeout (null) submission
+    if (!Number.isInteger(n)) return err("invalid_option", "Invalid option index");
+    optionIndex = n;
+  }
+  const responseMs = Math.round(Number(body.responseMs));
+
+  // Fast path: single RPC = one round trip, one transaction (validation,
+  // answer insert, player/member updates, standings readback).
+  const { data, error } = await db.rpc("submit_mp_answer", {
+    p_match_id: matchId,
+    p_user_id: caller.userId,
+    p_question_index: qi,
+    p_option_index: optionIndex,
+    p_response_ms: Number.isFinite(responseMs) ? responseMs : -1,
+  });
+
+  if (error) {
+    // function missing (migration not yet applied) → legacy TS path
+    if (error.code === "PGRST202" || /could not find the function/i.test(error.message)) {
+      return handleSubmitAnswerLegacy(db, caller, body);
+    }
+    return err("db_error", "Could not record answer", 500);
+  }
+
+  const r = (Array.isArray(data) ? data[0] : data) as SubmitAnswerRpcResult | null;
+  if (!r) return err("db_error", "Could not record answer", 500);
+  if (r.error === "legacy") return handleSubmitAnswerLegacy(db, caller, body);
+  if (r.error) {
+    const status = r.http && r.http >= 400 && r.http < 600 ? r.http : 400;
+    return err(r.error, SUBMIT_ERROR_MESSAGES[r.error] ?? "Answer rejected", status);
+  }
+
+  // auto-complete when the last active player finishes
+  if (r.finished === true && (r.pending_active ?? 1) === 0 && r.match_id) {
+    await finalizeMatch(db, r.match_id, caller.token);
+  }
+
+  // broadcast AFTER commit — peers see live standings from the server, not
+  // from the submitter's client. Fire-and-forget; never blocks the response.
+  if (r.room_id) {
+    scheduleBroadcast(
+      r.room_id,
+      "standings",
+      { standings: r.standings ?? [], matchId, t: new Date().toISOString() },
+      caller.token,
+    );
+  }
+
+  return json({
+    ok: true,
+    player: r.player ?? null,
+    finished: r.finished === true,
+    standings: r.standings ?? [],
+    // authoritative verdict + reveal — safe to show after submission
+    isCorrect: r.isCorrect === true,
+    answerLabel: r.answerLabel ?? null,
+    accepted: r.accepted ?? null,
+    durationMs: Date.now() - t0,
+  });
+}
+
+/** Pre-RPC path: used when the submit_mp_answer migration is absent or the
+ *  match predates stored answer keys (seed-rebuild fallback via mp-engine). */
+async function handleSubmitAnswerLegacy(
   db: SupabaseClient,
   caller: Caller,
   body: Record<string, unknown>,
@@ -1415,6 +1664,66 @@ async function handleFinishMatch(
   return json({ ok: true });
 }
 
+/** "Play again": resets a completed room to the lobby so the same roster can
+ *  start a fresh match (new match_index — old answers/standings stay intact).
+ *  Any remaining member may trigger it; the host still controls start_match. */
+async function handleRematch(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
+  const ctx = await requireMembership(db, String(body.roomId ?? ""), caller.userId);
+  if ("error" in ctx) return ctx.error;
+  const { room, member } = ctx;
+  if (room.status !== "completed") {
+    return err("room_closed", "Only finished rooms can be played again", 409);
+  }
+  const members = await listMembers(db, room.id);
+  const players = members.filter((m) => m.status !== "left" && m.status !== "forfeited");
+  if (players.length < MIN_PLAYERS) {
+    return err("not_enough_players", `Need at least ${MIN_PLAYERS} players`, 409);
+  }
+
+  const now = new Date();
+  await db
+    .from("multiplayer_rooms")
+    .update({
+      status: "waiting",
+      starts_at: null,
+      expires_at: new Date(now.getTime() + ROOM_IDLE_MS).toISOString(),
+      updated_at: now.toISOString(),
+    })
+    .eq("id", room.id);
+  for (const m of members) {
+    if (m.status === "left") continue;
+    await db
+      .from("multiplayer_room_players")
+      .update({ status: "joined", is_ready: false, last_seen_at: now.toISOString() })
+      .eq("id", m.id);
+  }
+
+  const freshRoom = await getRoom(db, room.id);
+  const freshMembers = await listMembers(db, room.id);
+  const callerMember = freshMembers.find((m) => m.id === member.id) ?? member;
+  // server-side lobby broadcast — every client returns to the lobby view
+  // with reset ready flags, no client round-trip required.
+  scheduleBroadcast(
+    room.id,
+    "lobby",
+    {
+      state: {
+        room: freshRoom ? publicRoom(freshRoom) : null,
+        member: publicMember(callerMember, caller.userId),
+        members: freshMembers.map((m) => ({
+          ...publicMember(m, caller.userId),
+          status: effectiveStatus(m),
+        })),
+        match: null,
+        serverTime: now.toISOString(),
+      },
+      t: now.toISOString(),
+    },
+    caller.token,
+  );
+  return json({ room: freshRoom ? publicRoom(freshRoom) : null });
+}
+
 /* ---------------------------------- router ------------------------------- */
 
 Deno.serve(async (req) => {
@@ -1463,6 +1772,8 @@ Deno.serve(async (req) => {
         return await handleFinishMatch(db, caller, body);
       case "match_state":
         return await handleMatchState(db, caller, body);
+      case "rematch":
+        return await handleRematch(db, caller, body);
       case "end_match":
         return await handleFinishMatch(db, caller, body);
       default:
