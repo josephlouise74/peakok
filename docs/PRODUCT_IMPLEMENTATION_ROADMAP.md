@@ -1,7 +1,7 @@
 # Product Implementation Roadmap
 
 - **Date:** 2026-12-15
-- **Status:** IN PROGRESS — Phases 0–2 implemented 2026-12-15; Multiplayer v1 + configurable v1.1 implemented locally (pending deploy — migrations 0008/0009 + rooms-api + site, in that order); see `IMPLEMENTATION_PROGRESS.md`
+- **Status:** IN PROGRESS — Phases 0–2 implemented 2026-12-15; Multiplayer v1 + configurable v1.1 **deployed to production 2026-12-16** (commit `7ae250a`, migrations 0008/0009 applied, rooms-api v12 ACTIVE, Vercel READY); see `IMPLEMENTATION_PROGRESS.md`
 - **Companion docs:** `PRODUCT_DISCOVERY_AND_CURRENT_STATE.md`, `ADMIN_AND_PLAYER_EXPERIENCE_SPEC.md`, `PROFILE_AND_THREE_DOT_MENU_UX_SPEC.md`, `MULTIPLAYER_*` docs, `PRODUCT_DECISIONS_AND_OPEN_QUESTIONS.md`
 
 ---

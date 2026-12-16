@@ -1,6 +1,22 @@
 # PEAKOK Implementation Progress
 
-## Task: Configurable Multiplayer v1.1 — Yōon, kana rows, typed review/practice, RPC hardening — COMPLETE (local, pending deploy)
+## Task: Configurable Multiplayer v1.1 — PRODUCTION RELEASE — 2026-12-16
+
+Configurable Multiplayer v1.1 shipped to production from `main` at commit `7ae250a feat(multiplayer): finalize configurable kana and kanji game modes`. Supersedes the "pending deploy" status recorded in the entry below and in the related docs.
+
+**Verified release facts:**
+
+- Migrations `0008` (`mp_typed_answers`) and `0009` (`mp_answer_rpc_hardening`) applied and verified in production (`wreywwcwmdqnyisnqnos`).
+- Supabase `rooms-api` Edge Function deployed successfully as **v12 — ACTIVE**, including the regenerated `mp-engine.js` bundle.
+- Production backend E2E: **11/11 checks passed**.
+- `npm run verify`: **PASS — 212 unit tests**; `npm run build`: **PASS** (static export).
+- Three linked Vercel projects deployed successfully and showed READY; production endpoints return HTTP 200.
+- Legacy Speedrun compatibility verified (pre-v1.1 rooms/clients unaffected).
+- Playwright suites passed repeatedly; anonymous-auth rate limiting remains an infrastructure limitation on test throughput (disposable-room isolation unchanged).
+
+---
+
+## Task: Configurable Multiplayer v1.1 — Yōon, kana rows, typed review/practice, RPC hardening — COMPLETE (released to production 2026-12-16 — see release entry above)
 
 Engineering + product-quality pass over the configurable-multiplayer implementation. No commit/push/migration/deploy. Preserved all prior uncommitted work.
 

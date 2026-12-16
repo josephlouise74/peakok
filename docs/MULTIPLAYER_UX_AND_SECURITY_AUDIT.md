@@ -100,9 +100,9 @@ See `MULTIPLAYER_HOME_ENTRY_AND_VISIBILITY.md` for visibility conditions.
 
 ---
 
-## 10. Configurable Multiplayer v1.1 addendum (2026-12-16, local — pending deploy)
+## 10. Configurable Multiplayer v1.1 addendum (2026-12-16 — released to production)
 
-Scope: play modes (Speedrun Quiz / Type Romaji), kana categories incl. **Yōon**, gojuon **row selection**, custom N5 kanji, typed-answer review + Mistakes-to-Practice, RPC hardening. All changes local; migrations `0008`/`0009` and `rooms-api` NOT deployed.
+Scope: play modes (Speedrun Quiz / Type Romaji), kana categories incl. **Yōon**, gojuon **row selection**, custom N5 kanji, typed-answer review + Mistakes-to-Practice, RPC hardening. Deployed 2026-12-16 at commit `7ae250a`: migrations `0008`/`0009` applied, `rooms-api` v12 ACTIVE, site live on Vercel.
 
 ### What changed vs §5
 

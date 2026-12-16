@@ -196,7 +196,7 @@ sequenceDiagram
 - Client-side broadcasts remain for `lobby` and as an idempotent fallback
   for `match_start`/`match_end`; the client no longer broadcasts `standings`.
 
-## 8. v1.1 additions (2026-12-16 — as built, pending deploy)
+## 8. v1.1 additions (2026-12-16 — as built; deployed to production, rooms-api v12)
 
 - **Mode-aware engine:** `mp-engine.js` (esbuild bundle of `src/game/mpQuestions.ts`) now builds both `speedrun` (MC) and `typeRomaji` (typed) question sequences from `settings.mode` + `settings.content`. Regenerate with `npx esbuild src/game/mpQuestions.ts --bundle --format=esm --outfile=supabase/functions/rooms-api/mp-engine.js` whenever `mpQuestions.ts` changes.
 - **Answer key v2:** entries are `{i, label, options}` for MC or `{t:"type", label, accepted:[...]}` for typed. `accepted` romaji stays server-side; sanitized public questions carry `typePrompt` only.
