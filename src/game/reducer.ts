@@ -821,9 +821,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "submitRecallText": {
       const question = state.questions[state.currentIndex];
+      const recallScreen =
+        (state.screen === "flashcards" && state.mode === "flashcards") ||
+        (state.screen === "mpPractice" && state.mode === "mpPractice");
       if (
-        state.screen !== "flashcards" ||
-        state.mode !== "flashcards" ||
+        !recallScreen ||
         state.roundEnded ||
         state.committed ||
         !question ||

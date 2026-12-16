@@ -4,7 +4,7 @@ import { KanaReferencePage } from "../_components/KanaReference";
 export const metadata: Metadata = {
   title: "Katakana Chart",
   description:
-    "Complete katakana chart with romaji, dakuten, and handakuten — learn all 72 characters with examples and practice.",
+    "Complete katakana chart with romaji, dakuten, handakuten, and yōon — learn all 108 characters with examples and practice.",
   alternates: { canonical: "/learn/katakana" },
 };
 

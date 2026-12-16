@@ -23,7 +23,7 @@ const SCRIPT_INFO: Record<KanaScript, { title: string; nativeName: string; descr
 export function KanaReferencePage({ script }: { script: KanaScript }) {
   const info = SCRIPT_INFO[script];
   const entries = script === "hiragana" ? HIRAGANA_ENTRIES : KATAKANA_ENTRIES;
-  const { rows, extras } = buildKanaChart(entries);
+  const { rows, yoon, extras } = buildKanaChart(entries);
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-10">
@@ -84,6 +84,26 @@ export function KanaReferencePage({ script }: { script: KanaScript }) {
           </tbody>
         </table>
       </div>
+
+      {yoon.length > 0 && (
+        <section className="mt-8" aria-label="Yōon combinations">
+          <h2 className="text-lg font-semibold">Yōon combinations</h2>
+          <p className="text-muted mt-1 text-sm">
+            Small ゃ / ゅ / ょ joined to i-dan kana — the contracted sounds.
+          </p>
+          <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {yoon.map((entry) => (
+              <li
+                key={entry.id}
+                className="border-border bg-surface flex items-baseline justify-center gap-1.5 rounded-lg border px-2 py-2"
+              >
+                <span className="font-kana text-xl">{entry.kana}</span>
+                <span className="text-muted text-xs">{entry.romaji}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {extras.length > 0 && (
         <p className="text-muted mt-4 text-sm">

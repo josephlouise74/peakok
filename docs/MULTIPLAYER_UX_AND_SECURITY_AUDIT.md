@@ -97,3 +97,48 @@ See `MULTIPLAYER_HOME_ENTRY_AND_VISIBILITY.md` for visibility conditions.
 | 8 a11y | labels, focus-visible, 44px targets, role=alert/status, Escape |
 | 9 verify/build/E2E | `npm run verify`, `npm run build`, chromium suite |
 | 10 docs | this file + home-entry + testing/anti-cheat + progress |
+
+---
+
+## 10. Configurable Multiplayer v1.1 addendum (2026-12-16, local — pending deploy)
+
+Scope: play modes (Speedrun Quiz / Type Romaji), kana categories incl. **Yōon**, gojuon **row selection**, custom N5 kanji, typed-answer review + Mistakes-to-Practice, RPC hardening. All changes local; migrations `0008`/`0009` and `rooms-api` NOT deployed.
+
+### What changed vs §5
+
+- `answer_key` entries may now be `{t:"type", label, accepted:[...]}` for Type Romaji questions; MC entries unchanged `{i, label, options}`.
+- `multiplayer_match_answers.answer_text` (migration `0008`) stores the sanitized typed submission (≤100 chars) for typed questions; `option_index` stays NULL.
+- `submit_mp_typed_answer` RPC (0008, hardened by `0009`) validates romaji against the server-side accepted list; `submit_mp_answer` (0009) now **rejects** typed-key questions so the MC path can't bypass typed validation.
+- Typed normalization server-side mirrors client `normalizeRecallText` (lowercase, non-alnum runs → one space, trimmed); stored text preserves the printable submission.
+
+### Content configuration
+
+- `settings.content` = `{kanaTypes?, kanaRows?, kanjiIds?}` validated by `validateRoomSettings` on create AND update_settings (host-only, pre-start only).
+- Kana types: `basic | dakuten | handakuten | yoon` — Yōon backed by real catalog data (36 combos/script added to `src/data/{hiragana,katakana}.ts`).
+- `kanaRows`: optional gojuon-row refinement (vowels, ka…wa) applied on top of `kanaTypes`; yōon entries inherit their base row (きゃ行 → `ka`).
+- Kanji Type Romaji = **Any Valid Reading** mode: prompt "Type one valid reading of this kanji", every curated onyomi/kunyomi accepted (same rule as solo typer). Contextual per-kanji reading (Mode B) deferred — no per-kanji reading alignment exists in the vocab data.
+- Mixed hiragana+katakana pool **deferred** — deck/mastery/builders are single-`DeckId`; combining would duplicate builders or merge catalogs unsafely.
+
+### Typed review & practice
+
+- Historical review (`match_detail`) returns `acceptedAnswers` + `typePrompt` for typed questions; picks carry the submitted romaji via `answer_text`.
+- `my_mistakes` groups typed misses (`deckId|itemId|kind`, kind=null) with `typeAccepted`/`typeCanonical`/`chosenText`; practice rebuilds them as `freeTextAccepted` QuizQuestions through the existing solo typer reducer path (`submitRecallText` on `mpPractice` — a missing `answerFeedback` guard was fixed; MC mpPractice was previously unanswerable via UI clicks).
+- Live match feedback shows the accepted-reading list when >1 reading is valid.
+
+### Release compatibility (verified against current code)
+
+| Step | Old site + new function | New site + old function |
+|---|---|---|
+| migrations 0008+0009 only | n/a (no function change) | n/a |
+| rooms-api deployed (pre-site) | ✅ safe — absent `mode`/`content` = speedrun defaults; typed path dormant | ⚠️ window: new site not yet deployed, so no new-frontend traffic exists — safe in practice |
+| site deployed last | — | ❗ must NOT happen before function: old function ignores `mode`/`content` → Type Romaji request silently becomes speedrun |
+
+**Required order:** (1) apply `0008` then `0009` (both additive/`CREATE OR REPLACE`; `0009` supersedes `0008`'s typed RPC and hardens the MC RPC), (2) `supabase functions deploy rooms-api` (bundles regenerated `mp-engine.js` — contains yōon/row/kanaRows logic), (3) deploy site.
+
+Rollback: site rollback alone is safe (old client + new function = speedrun defaults). Function rollback to the pre-0008 build breaks typed matches in progress (typed submissions would hit the MC RPC — post-0009 that returns `invalid_answer`; pre-0009 it would record wrong answers). Prefer fixing forward.
+
+### Residual notes
+
+- `answer_text` is caller-scoped: review/mistakes only ever return the caller's own `match_player_id` rows; `isSelf` flags unchanged.
+- Deck-lookup solver risk (§7) extends to typed questions — accepted romaji is reconstructible from bundled deck data; bounded by the 250 ms scoring floor. Accepted MVP risk, unchanged.
+- Pre-0008 databases: legacy TS path retries inserts without `answer_text`; `submit_mp_typed_answer` missing → PGRST202 fallback. Order migrations before function deploy to avoid the fallback path in prod.

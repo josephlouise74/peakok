@@ -195,3 +195,11 @@ sequenceDiagram
   timestamp; the 10 s `room_state` poll is reconciliation/fallback only.
 - Client-side broadcasts remain for `lobby` and as an idempotent fallback
   for `match_start`/`match_end`; the client no longer broadcasts `standings`.
+
+## 8. v1.1 additions (2026-12-16 — as built, pending deploy)
+
+- **Mode-aware engine:** `mp-engine.js` (esbuild bundle of `src/game/mpQuestions.ts`) now builds both `speedrun` (MC) and `typeRomaji` (typed) question sequences from `settings.mode` + `settings.content`. Regenerate with `npx esbuild src/game/mpQuestions.ts --bundle --format=esm --outfile=supabase/functions/rooms-api/mp-engine.js` whenever `mpQuestions.ts` changes.
+- **Answer key v2:** entries are `{i, label, options}` for MC or `{t:"type", label, accepted:[...]}` for typed. `accepted` romaji stays server-side; sanitized public questions carry `typePrompt` only.
+- **Typed submission RPC:** `submit_mp_typed_answer` (migration `0008`, hardened `0009`) — same membership/window/ordering/timing/scoring invariants as `submit_mp_answer`, plus romaji normalization parity with client `normalizeRecallText`. `submit_mp_answer` rejects `t:"type"` entries (0009) so typed questions can't be answered via the MC path.
+- **Content config:** `content.{kanaTypes,kanaRows,kanjiIds}` — kanaTypes ∈ basic/dakuten/handakuten/yoon; kanaRows ∈ vowels/ka…wa (yōon inherits base row); kanjiIds capped at 200. Validated by `validateRoomSettings` for both create and update_settings.
+- **Native item ids:** typed questions use catalog-native ids (`hira-*`/`kata-*`/kanji char) so mastery + mistake grouping key correctly.

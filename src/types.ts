@@ -146,7 +146,7 @@ export interface KanaItemMastery {
 }
 
 export type KanaScript = "hiragana" | "katakana";
-export type KanaType = "basic" | "dakuten" | "handakuten" | "study-only";
+export type KanaType = "basic" | "dakuten" | "handakuten" | "yoon" | "study-only";
 export type KanaRow = "a" | "ka" | "sa" | "ta" | "na" | "ha" | "ma" | "ya" | "ra" | "wa" | "n";
 
 export interface KanaEntry {

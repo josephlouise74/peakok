@@ -1,6 +1,7 @@
 import type { DeckId, QuestionKind, QuizQuestion, Screen } from "../types";
 import { isMpDeckId, resolveMatchQuestions, type MpPublicQuestion } from "./mpQuestions";
-import type { MpMatchInfo, MpMistakeItem } from "./mpApi";
+import type { MpMatchInfo, MpMistakeItem, MpReviewQuestion } from "./mpApi";
+import { normalizeRecallText } from "./flashcards";
 
 /**
  * Multiplayer practice sessions — PLAY → REVIEW → IMPROVE.
@@ -40,15 +41,58 @@ function isQuestionKind(v: unknown): v is QuestionKind {
   return v === "meaning" || v === "reading";
 }
 
+/** Typed-question payload for practice: the accepted romaji set is
+ *  normalized exactly like checkRecallText expects (normalizeRecallText),
+ *  deduped, and empty sets are rejected. */
+export interface MpTypedPracticeSource {
+  accepted: readonly string[];
+  canonical: string | null;
+  typePrompt?: string | null;
+}
+
+function toTypedPracticeQuestion(
+  q: MpPublicQuestion,
+  typed: MpTypedPracticeSource,
+  deckId: DeckId,
+): QuizQuestion | null {
+  const accepted = [
+    ...new Set(typed.accepted.map(normalizeRecallText).filter((v) => v.length > 0)),
+  ];
+  if (accepted.length === 0) return null;
+  const canonical = typed.canonical?.trim() || accepted[0] || "";
+  const out: QuizQuestion = {
+    itemId: q.itemId,
+    prompt: q.prompt,
+    options: [],
+    answerIndex: -1,
+    answerLabel: canonical,
+    itemLabel: q.itemLabel,
+    originDeckId: q.originDeckId ?? deckId,
+    typePrompt: typed.typePrompt ?? q.typePrompt ?? "Type the romaji",
+    freeTextAccepted: accepted,
+    freeTextCanonical: canonical,
+  };
+  if (q.promptHint) out.promptHint = q.promptHint;
+  if (q.speak) out.speak = q.speak;
+  if (q.kind) out.kind = q.kind;
+  return out;
+}
+
 /** Merge a sanitized public question with its canonical answer into a
  *  QuizQuestion the solo quiz engine can run. Returns null when the answer
- *  key is missing/out of range — such questions can't be practiced. */
+ *  key is missing/out of range — such questions can't be practiced.
+ *  Typed questions (answerIndex null + acceptedAnswers on the review row)
+ *  produce a freeTextAccepted question instead. */
 export function toPracticeQuestion(
   q: MpPublicQuestion,
   answerIndex: number | null,
   answerLabel: string | null,
   deckId: DeckId,
+  typed?: MpTypedPracticeSource | null,
 ): QuizQuestion | null {
+  if (typed && typed.accepted.length > 0) {
+    return toTypedPracticeQuestion(q, typed, deckId);
+  }
   if (answerIndex === null || answerIndex < 0 || answerIndex >= q.options.length) {
     return null;
   }
@@ -95,7 +139,14 @@ export function practiceSetsFromDetail(match: MpMatchInfo): MpPracticeSets {
   if (deckId) {
     questions.forEach((q, idx) => {
       const rv = answerByIndex.get(idx);
-      const pq = toPracticeQuestion(q, rv?.answerIndex ?? null, rv?.answerLabel ?? null, deckId);
+      const typed = typedSourceFromReview(rv, q);
+      const pq = toPracticeQuestion(
+        q,
+        rv?.answerIndex ?? null,
+        rv?.answerLabel ?? null,
+        deckId,
+        typed,
+      );
       if (!pq) return;
       all.push(pq);
       if (missedIdx.has(idx)) missed.push(pq);
@@ -104,8 +155,23 @@ export function practiceSetsFromDetail(match: MpMatchInfo): MpPracticeSets {
   return { deckId, missed, all };
 }
 
+/** Review row → typed-practice payload. Only typeRomaji questions carry
+ *  acceptedAnswers; anything else returns null so MC practice is unchanged. */
+function typedSourceFromReview(
+  rv: MpReviewQuestion | undefined,
+  q: MpPublicQuestion,
+): MpTypedPracticeSource | null {
+  if (!rv?.acceptedAnswers || rv.acceptedAnswers.length === 0) return null;
+  return {
+    accepted: rv.acceptedAnswers,
+    canonical: rv.answerLabel,
+    typePrompt: rv.typePrompt ?? q.typePrompt ?? null,
+  };
+}
+
 /** Convert an aggregate mistake item into a practice question. deckId comes
- *  from the match that produced the mistake (already a valid MpDeckId). */
+ *  from the match that produced the mistake (already a valid MpDeckId).
+ *  Typed mistakes (typeAccepted present) become freeTextAccepted questions. */
 export function mistakeToQuestion(m: MpMistakeItem): QuizQuestion | null {
   const deckId = isDeckId(m.deckId) ? m.deckId : null;
   if (!deckId) return null;
@@ -117,9 +183,18 @@ export function mistakeToQuestion(m: MpMistakeItem): QuizQuestion | null {
     ...(m.promptHint ? { promptHint: m.promptHint } : {}),
     ...(m.speak ? { speak: m.speak } : {}),
     ...(isQuestionKind(m.kind) ? { kind: m.kind } : {}),
+    ...(m.typePrompt ? { typePrompt: m.typePrompt } : {}),
     originDeckId: deckId,
   };
-  return toPracticeQuestion(q, m.answerIndex, m.answerLabel, deckId);
+  const typed =
+    m.typeAccepted && m.typeAccepted.length > 0
+      ? {
+          accepted: m.typeAccepted,
+          canonical: m.typeCanonical ?? m.answerLabel,
+          typePrompt: m.typePrompt ?? null,
+        }
+      : null;
+  return toPracticeQuestion(q, m.answerIndex, m.answerLabel, deckId, typed);
 }
 
 /* ------------------------------ session stash ----------------------------- */

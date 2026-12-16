@@ -18,12 +18,13 @@ import {
   WifiOff,
 } from "lucide-react";
 import type { AppAction } from "../../types";
-import { getDeck, DECKS } from "../../data/decks";
+import { getDeck } from "../../data/decks";
 import { getSiteUrl } from "../../game/siteUrl";
 import {
+  describeMpContent,
+  mpModeLabel,
   resolveMatchQuestions,
   resolveMpQuestionCount,
-  type MpDeckId,
   type MpPublicQuestion,
 } from "../../game/mpQuestions";
 import {
@@ -43,6 +44,7 @@ import {
 import { getMpIdentity, type MpIdentity } from "../../game/mpSession";
 import { practiceSetsFromDetail, stashMpPractice } from "../../game/mpPractice";
 import { MpQuestionReview, MpStandingsList } from "./MpMatchResults";
+import { MpConfigFields, type MpGameConfig } from "./MpConfigFields";
 
 export interface MpAuth {
   user: { id: string } | null;
@@ -242,10 +244,17 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   // create form
   const [roomName, setRoomName] = useState("");
   const [passcode, setPasscode] = useState("");
-  const [createDeck, setCreateDeck] = useState<MpDeckId>("hiragana");
+  const [createConfig, setCreateConfig] = useState<MpGameConfig>({
+    mode: "speedrun",
+    deckId: "hiragana",
+    content: {},
+    questionCount: 20,
+  });
   const [maxPlayers, setMaxPlayers] = useState(4);
-  const [questionCount, setQuestionCount] = useState(20);
   const [requireReady, setRequireReady] = useState(false);
+  // host lobby settings editor
+  const [editingSettings, setEditingSettings] = useState(false);
+  const [editConfig, setEditConfig] = useState<MpGameConfig | null>(null);
 
   // join form
   const [joinCode, setJoinCode] = useState("");
@@ -259,7 +268,11 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   const [qIndex, setQIndex] = useState(0);
   const [qStart, setQStart] = useState(0);
   const [answerLog, setAnswerLog] = useState<MpAnswerRecord[]>([]);
-  const [lastPick, setLastPick] = useState<{ correct: boolean; label: string } | null>(null);
+  const [lastPick, setLastPick] = useState<{
+    correct: boolean;
+    label: string;
+    accepted?: string[] | null;
+  } | null>(null);
   const [finishedWaiting, setFinishedWaiting] = useState(false);
   const [answering, setAnswering] = useState(false);
   // local acknowledgement shown the instant a pick is made — the server
@@ -268,6 +281,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     qi: number;
     optionIndex: number | null;
   } | null>(null);
+  // typeRomaji draft + last submitted text (shown in the pending/feedback UI)
+  const [typedDraft, setTypedDraft] = useState("");
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const pollRef = useRef<number | null>(null);
@@ -637,13 +652,16 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     setBusy(true);
     setError(null);
     try {
+      const content = createConfig.content;
       const raw = await mpApi<Record<string, unknown>>(identity.client, {
         action: "create_room",
         name: roomName || "Osup room",
         displayName: joinName || undefined,
         passcode: passcode || undefined,
-        deckId: createDeck,
-        questionCount: resolveMpQuestionCount(createDeck, questionCount),
+        mode: createConfig.mode,
+        deckId: createConfig.deckId,
+        ...(Object.keys(content).length > 0 ? { content } : {}),
+        questionCount: resolveMpQuestionCount(createConfig.deckId, createConfig.questionCount),
         maxPlayers,
         requireReady,
       });
@@ -743,6 +761,41 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     }
   }
 
+  function configFromSettings(s: MpRoom["settings"]): MpGameConfig {
+    return {
+      mode: s.mode,
+      deckId: s.deckId,
+      content: s.content ?? {},
+      questionCount: s.questionCount === 10 ? 10 : 20,
+    };
+  }
+
+  async function saveSettings() {
+    const id = identity;
+    const r = room;
+    const cfg = editConfig;
+    if (!id || !r || !cfg) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await mpApi(id.client, {
+        action: "update_settings",
+        roomId: r.id,
+        mode: cfg.mode,
+        deckId: cfg.deckId,
+        content: cfg.content,
+        questionCount: cfg.questionCount,
+      });
+      setEditingSettings(false);
+      setEditConfig(null);
+      await broadcastLobby();
+    } catch (e) {
+      setError(apiMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function playAgain() {
     const id = identity;
     const r = room;
@@ -759,9 +812,12 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       setAnswerLog([]);
       setLastPick(null);
       setPendingPick(null);
+      setTypedDraft("");
       setFinishedWaiting(false);
       submittedRef.current = false;
       resultsRecordedRef.current = false;
+      setEditingSettings(false);
+      setEditConfig(null);
       setView("lobby");
     } catch (e) {
       setError(apiMessage(e));
@@ -903,6 +959,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   /* ------------------------------ match play ------------------------------ */
 
   const currentQuestion = questions[qIndex] ?? null;
+  const isTypeQuestion = Boolean(currentQuestion?.typePrompt);
 
   // resume into match view when room state says we're mid-match
   useEffect(() => {
@@ -917,7 +974,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, match?.id, myPlayer?.answered_count]);
 
-  async function answer(optionIndex: number | null, now: number) {
+  async function answer(optionIndex: number | null, now: number, answerText?: string) {
     const id = identity;
     const m = matchRef.current;
     const q = questionsRef.current[qIndex];
@@ -933,25 +990,35 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       .catch(() => {});
 
     const responseMs = Math.max(0, now - qStart);
-    const chosen = optionIndex !== null ? q.options[optionIndex] : "—";
+    const isTyped = answerText !== undefined;
+    const chosen = isTyped
+      ? (answerText ?? "")
+      : optionIndex !== null
+        ? q.options[optionIndex]
+        : "—";
     let recorded = false;
 
     try {
       // server is authoritative: it recomputes correctness from the canonical
-      // answer key — the client only reports which option was picked
+      // answer key — the client only reports which option was picked or what
+      // romaji was typed
       const raw = await mpApi<Record<string, unknown>>(id.client, {
         action: "submit_answer",
         matchId: m.id,
         questionIndex: qIndex,
-        optionIndex,
+        ...(isTyped ? { answerText } : { optionIndex }),
         responseMs,
       });
       const isCorrect = raw.isCorrect === true;
       playVerdictSound(isCorrect);
       const answerLabel = typeof raw.answerLabel === "string" ? raw.answerLabel : q.itemLabel;
+      const accepted = Array.isArray(raw.accepted)
+        ? raw.accepted.filter((v): v is string => typeof v === "string")
+        : null;
       setLastPick({
         correct: isCorrect,
         label: isCorrect ? answerLabel : `${chosen} → ${answerLabel}`,
+        accepted,
       });
       const record: MpAnswerRecord = {
         itemId: q.itemId,
@@ -1013,10 +1080,17 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     if (recorded) {
       window.setTimeout(() => {
         setLastPick(null);
+        setTypedDraft("");
         setQIndex((i) => i + 1);
         setQStart(Date.now());
       }, 500);
     }
+  }
+
+  function submitTypedAnswer() {
+    const text = typedDraft.trim();
+    if (!text || answering || pendingPick || submittedRef.current) return;
+    void answer(null, Date.now(), text);
   }
 
   // keyboard shortcuts: 1-4 / A-D pick an option while a question is live
@@ -1140,7 +1214,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
               </span>
               <span className="mode-card__name">Create room</span>
               <span className="mode-card__desc">
-                Host a private speedrun race for up to 8 players.
+                Host a private quiz or type-the-romaji race for up to 8 players.
               </span>
               <ChevronRight className="mode-card__chevron" size={20} aria-hidden="true" />
             </button>
@@ -1218,7 +1292,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
           <section className="lobby-hero">
             <p className="eyebrow">Multiplayer</p>
             <h1>Create room</h1>
-            <p className="lede">Competitive speedrun — everyone gets the same questions.</p>
+            <p className="lede">
+              Race friends through Japanese — quiz or type-the-romaji, same questions for all.
+            </p>
           </section>
           <section className="account-card mp-form">
             <label className="mp-field">
@@ -1251,19 +1327,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                 placeholder="Player"
               />
             </label>
-            <label className="mp-field">
-              <span>Deck</span>
-              <select
-                value={createDeck}
-                onChange={(e) => setCreateDeck(e.target.value as MpDeckId)}
-              >
-                {DECKS.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <MpConfigFields value={createConfig} onChange={setCreateConfig} disabled={busy} />
             <label className="mp-field">
               <span>Max players</span>
               <select value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))}>
@@ -1272,16 +1336,6 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                     {n}
                   </option>
                 ))}
-              </select>
-            </label>
-            <label className="mp-field">
-              <span>Questions</span>
-              <select
-                value={questionCount}
-                onChange={(e) => setQuestionCount(Number(e.target.value))}
-              >
-                <option value={10}>10</option>
-                <option value={20}>20 (or deck max)</option>
               </select>
             </label>
             <label className="mp-check">
@@ -1352,8 +1406,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
               <div className="mp-preview">
                 <strong>{preview.name}</strong>
                 <span>
-                  {preview.playerCount}/{preview.maxPlayers} players ·{" "}
-                  {preview.deckId ?? "speedrun"} · {preview.joinable ? "open" : preview.status}
+                  {preview.playerCount}/{preview.maxPlayers} players · {mpModeLabel(preview.mode)} ·{" "}
+                  {preview.deckId ?? "hiragana"} · {preview.joinable ? "open" : preview.status}
                   {preview.hasPasscode ? " · passcode required" : ""}
                 </span>
               </div>
@@ -1419,7 +1473,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       {(view === "lobby" || view === "match" || view === "results") && room && (
         <>
           <section className="lobby-hero">
-            <p className="eyebrow">Multiplayer · {deckName}</p>
+            <p className="eyebrow">
+              Multiplayer · {mpModeLabel(room.settings.mode)} · {deckName}
+            </p>
             <h1>{room.name}</h1>
             <p className="lede">
               Room code <strong className="mp-code">{room.code}</strong> · {members.length}/
@@ -1443,6 +1499,41 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                     </li>
                   ))}
                 </ul>
+                {(() => {
+                  const cfgDesc = describeMpContent(room.settings.deckId, room.settings.content);
+                  return (
+                    <p className="lobby-hint mp-lobby__config">
+                      {mpModeLabel(room.settings.mode)} · {deckName}
+                      {cfgDesc ? ` · ${cfgDesc}` : ""} · up to {room.settings.questionCount}{" "}
+                      questions
+                    </p>
+                  );
+                })()}
+                {me?.role === "host" && editingSettings && editConfig && (
+                  <div className="mp-config-edit">
+                    <MpConfigFields value={editConfig} onChange={setEditConfig} disabled={busy} />
+                    <div className="mp-lobby__actions">
+                      <button
+                        type="button"
+                        className="btn-primary tactile"
+                        onClick={saveSettings}
+                        disabled={busy}
+                      >
+                        {busy ? "Saving…" : "Save settings"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost tactile"
+                        onClick={() => {
+                          setEditingSettings(false);
+                          setEditConfig(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="mp-lobby__actions">
                   <button
                     type="button"
@@ -1458,6 +1549,18 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                   <button type="button" className="btn-secondary tactile" onClick={shareInvite}>
                     <Share2 size={16} aria-hidden="true" /> Share
                   </button>
+                  {me?.role === "host" && view === "lobby" && !editingSettings && (
+                    <button
+                      type="button"
+                      className="btn-ghost tactile"
+                      onClick={() => {
+                        setEditConfig(configFromSettings(room.settings));
+                        setEditingSettings(true);
+                      }}
+                    >
+                      Edit game settings
+                    </button>
+                  )}
                   {me?.role === "host" && view === "lobby" && (
                     <button
                       type="button"
@@ -1542,34 +1645,72 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                   {currentQuestion.promptHint && (
                     <p className="mp-question__hint">{currentQuestion.promptHint}</p>
                   )}
-                  <div className="mp-options" aria-busy={pendingPick !== null}>
-                    {currentQuestion.options.map((opt, i) => {
-                      const isPending = pendingPick?.qi === qIndex && pendingPick.optionIndex === i;
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          className={`mp-option tactile${isPending ? "mp-option--pending" : ""}`}
-                          onClick={() => void answer(i, Date.now())}
+                  {isTypeQuestion ? (
+                    <form
+                      className="mp-type-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        submitTypedAnswer();
+                      }}
+                    >
+                      <label className="mp-field">
+                        <span className="sr-only">{currentQuestion.typePrompt}</span>
+                        <input
+                          value={typedDraft}
+                          onChange={(e) => setTypedDraft(e.target.value)}
+                          placeholder={currentQuestion.typePrompt ?? "romaji"}
+                          autoComplete="off"
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          maxLength={100}
                           disabled={answering || pendingPick !== null}
-                          aria-pressed={isPending}
-                        >
-                          <span className="mp-option__text">{opt}</span>
-                          {isPending && (
-                            <span className="mp-option__checking" aria-hidden="true">
-                              Checking…
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                          autoFocus
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className="btn-primary tactile"
+                        disabled={
+                          answering || pendingPick !== null || typedDraft.trim().length === 0
+                        }
+                      >
+                        {pendingPick ? "Checking…" : "Answer"}
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="mp-options" aria-busy={pendingPick !== null}>
+                      {currentQuestion.options.map((opt, i) => {
+                        const isPending =
+                          pendingPick?.qi === qIndex && pendingPick.optionIndex === i;
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            className={`mp-option tactile${isPending ? " mp-option--pending" : ""}`}
+                            onClick={() => void answer(i, Date.now())}
+                            disabled={answering || pendingPick !== null}
+                            aria-pressed={isPending}
+                          >
+                            <span className="mp-option__text">{opt}</span>
+                            {isPending && (
+                              <span className="mp-option__checking" aria-hidden="true">
+                                Checking…
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {pendingPick && (
                     <p className="mp-pending" role="status">
                       Checking your answer…
                     </p>
                   )}
-                  <p className="mp-keys-hint">Keys 1–4 / A–D answer</p>
+                  <p className="mp-keys-hint">
+                    {isTypeQuestion ? "Type romaji, Enter to answer" : "Keys 1–4 / A–D answer"}
+                  </p>
                 </div>
               )}
               {lastPick && currentQuestion && (
@@ -1578,6 +1719,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                     {lastPick.correct ? "Correct!" : "Not quite"}
                   </strong>
                   <span>{lastPick.label}</span>
+                  {lastPick.accepted && lastPick.accepted.length > 1 && (
+                    <span className="mp-accepted">Accepted: {lastPick.accepted.join(", ")}</span>
+                  )}
                 </div>
               )}
               {finishedWaiting && (

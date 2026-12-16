@@ -134,3 +134,15 @@ stateDiagram-v2
 | Per-answer detail for history | `session_item_feedback`-style rows OR embedded in match result payload | Decision required — recommend aggregate result first, per-answer detail v1.1 |
 
 **Principle (Recommended):** Postgres holds *truth* (rooms, membership, final results); Realtime carries *events* (presence, answers, standings). Clients never write match state directly to Postgres.
+
+---
+
+## 6. v1.1 implementation notes (2026-12-16 — as built)
+
+The spec above was written pre-implementation; the shipped lifecycle matches it with these deltas:
+
+- **Settings are richer than the spec sketch:** `settings` = `{mode, deckId, content?, questionCount, maxPlayers, requireReady}`. `mode` ∈ `speedrun | typeRomaji`; `content` = `{kanaTypes?, kanaRows?, kanjiIds?}` (kana categories incl. yōon, optional gojuon rows, custom N5 kanji). Validated identically on `create_room` and host-only `update_settings` (pre-start only) via `validateRoomSettings`; invalid/empty selections rejected server-side.
+- **Question generation moved server-side:** `start_match` builds questions via the bundled engine (`mp-engine.js`) from a secret `engineSeed`; `answer_key` + sanitized `questions` are snapshotted into `multiplayer_matches` — immutable per match, used by review/history/practice. The spec's "clients rebuild from shared seed" model was superseded for security (see `MULTIPLAYER_UX_AND_SECURITY_AUDIT.md` §5).
+- **Type Romaji answers:** typed submissions go through `submit_mp_typed_answer` (romaji validated against server-side accepted list, stored in `answer_text`); the MC RPC rejects typed-key questions (migration `0009`).
+- **Rematch:** host "rematch" creates a new match row in the same room; previous matches/snapshots untouched.
+- **Practice loop:** completed-match review + `my_mistakes` feed the solo `mpPractice` engine (typed questions included via `freeTextAccepted`) — practice never mutates match records.

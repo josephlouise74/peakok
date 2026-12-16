@@ -52,7 +52,15 @@ function KanaDetail({ entry }: { entry: KanaEntry }) {
       <p className="study-detail__glyph font-kana">{entry.kana}</p>
       <p className="study-detail__romaji">{entry.accepted.join(" / ")}</p>
       <p className="study-detail__meta">
-        {entry.type === "basic" ? "Basic" : entry.type === "dakuten" ? "Dakuten" : entry.type === "handakuten" ? "Handakuten" : "Study only"}
+        {entry.type === "basic"
+          ? "Basic"
+          : entry.type === "dakuten"
+            ? "Dakuten"
+            : entry.type === "handakuten"
+              ? "Handakuten"
+              : entry.type === "yoon"
+                ? "Yōon"
+                : "Study only"}
         {entry.row ? ` · ${entry.row}-row` : ""}
       </p>
     </div>
@@ -106,8 +114,15 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
         <section className="study-grid-panel">
           {state.studyIds && (
             <div className="study-missed-banner">
-              <span>{state.studyIds.length} missed item{state.studyIds.length === 1 ? "" : "s"}</span>
-              <button type="button" className="icon-button" aria-label="Show all entries" onClick={() => pickFilter(null)}>
+              <span>
+                {state.studyIds.length} missed item{state.studyIds.length === 1 ? "" : "s"}
+              </span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Show all entries"
+                onClick={() => pickFilter(null)}
+              >
                 <X size={16} aria-hidden="true" />
               </button>
             </div>

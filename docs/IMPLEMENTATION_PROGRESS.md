@@ -1,5 +1,54 @@
 # PEAKOK Implementation Progress
 
+## Task: Configurable Multiplayer v1.1 — Yōon, kana rows, typed review/practice, RPC hardening — COMPLETE (local, pending deploy)
+
+Engineering + product-quality pass over the configurable-multiplayer implementation. No commit/push/migration/deploy. Preserved all prior uncommitted work.
+
+**Yōon (new catalog data):**
+
+- `src/data/hiragana.ts` / `katakana.ts`: +36 yōon specs each (`type:"yoon"`, canonical 12-row × 3 set: きゃ行…ぢゃ行; ぢゃ/ぢゅ/ぢょ read ja/ju/jo with jya/dya variant romaji). Catalog now 107 hiragana / 108 katakana characters.
+- `src/types.ts` `KanaType` gains `"yoon"`; `kanaChart.ts` returns `{rows, yoon, extras}`; `KanaReference.tsx` renders a flat yōon grid; learn pages metadata updated.
+- `mpQuestions.ts`: `MP_KANA_TYPES` + `"yoon"` (labels "Yōon"), `MP_KANA_ROWS`/`MP_KANA_ROW_LABELS`/`isMpKanaRow` (vowels, ka…wa), `MpContentConfig.kanaRows`, `normalizeMpContent` row filtering, shared `kanaPoolFiltered`, `mpPoolIds`/`mpPoolSize`/`mpTypeRomajiPoolSize` row-aware, `describeMpContent` includes row labels.
+- Server `validateRoomSettings` validates `kanaRows` for kana decks and rejects all-invalid/empty selections symmetrically with `kanaTypes`/`kanjiIds`.
+- `decks.ts` `kanaQuestion` distractors now exclude same-romaji entries and dedupe options — fixes duplicate correct romaji for glyph twins (じ/ぢ, じゃ/ぢゃ).
+
+**Kanji Type Romaji semantics (Mode A only):**
+
+- `mpTypePrompt` distinguishes kana ("Type the romaji") vs kanji ("Type one valid reading of this kanji"). Mode B (contextual per-kanji reading) deferred — `example.reading` is whole-word kana with no per-kanji alignment in the dataset.
+- Live match + post-match review + mistakes all expose the accepted-reading set (`acceptedAnswers`/`typeAccepted`) so alternates are never marked wrong.
+
+**Typed answers → review & practice:**
+
+- Typed questions now carry **native item ids** (`hira-*`/`kata-*`/kanji character) instead of typer-entry ids, so mastery credit and mistake grouping key correctly.
+- `buildMatchReview` returns `acceptedAnswers` + `typePrompt` per typed question; `submit_answer`/`submit_mp_typed_answer` RPCs return `accepted` for live feedback (match UI shows "Accepted: …" when >1).
+- `my_mistakes` groups typed misses by `deckId|itemId|kind` with `typeAccepted`/`typeCanonical`/`chosenText`; client normalizers + `MpMistakesScreen` render submitted text + accepted count.
+- `mpPractice.ts`: `toPracticeQuestion`/`mistakeToQuestion` accept a typed source → `freeTextAccepted`/`freeTextCanonical` QuizQuestion (`answerIndex:-1`, empty options); `practiceSetsFromDetail` pulls accepted sets from review rows.
+- Reducer/`GameScreen`/`feedback.ts`: `submitRecallText` + typed input now work on the `mpPractice` screen (fixed `answerFeedback` missing `mpPractice` guard — MC practice was unanswerable through the UI path before this).
+
+**RPC hardening — migration `0009_mp_answer_rpc_hardening.sql` (NOT applied):**
+
+- `submit_mp_answer` now rejects `{"t":"type"}` answer-key entries — previously a null `option_index` recorded a wrong MC answer and advanced the question, bypassing `submit_mp_typed_answer` entirely.
+- `submit_mp_typed_answer` normalization aligned with client `normalizeRecallText` (lowercase, non-alphanumeric runs → single space, trimmed); stored `answer_text` keeps the printable submission for honest review.
+- Both functions re-granted service-role-only.
+
+**Config UX (`MpConfigFields.tsx`):**
+
+- `MP_PRESETS`: Hiragana Beginner (basic only), Hiragana Advanced (+dakuten/handakuten/yōon), Katakana Beginner, Kanji Custom Study — presets populate settings, never lock them.
+- Collapsible gojuon-row selector (`kanaRows`) under kana categories; live pool/effective-count messaging preserved ("N unique items", capped-count explanation).
+
+**Deferred with evidence:**
+
+- Mixed hiragana+katakana pool — `DeckId`/`buildQuestions`/mastery are single-deck throughout; would require duplicated builders or unsafe catalog merge.
+- Kanji contextual readings (Mode B) — no per-kanji reading alignment in vocab data.
+
+**Tests:** `mpQuestions.test.ts` (+yōon/row/native-id/prompt/describe cases), `mpPractice.test.ts` (+typed practice/mistake cases), `reducer.test.ts` (+typed mpPractice submit), `decks.test.ts` (107/46 counts + yōon distractor assertions). `npm run verify` PASS (212 tests) · engine bundle regenerated.
+
+**Deploy order (when authorized):** apply migrations `0008` + `0009` → deploy `rooms-api` (with regenerated `mp-engine.js`) → deploy site. See release notes in `MULTIPLAYER_UX_AND_SECURITY_AUDIT.md` / this file's prior entries for compatibility matrix.
+
+**Known limitations:** E2E against prod still blocked until deploy. Compatibility: the currently-deployed `rooms-api` predates content settings entirely — it ignores `mode`/`content`/`kanaRows` and would silently create a default speedrun room for a new-frontend Type Romaji request. Therefore `rooms-api` MUST deploy before the site (old site + new function is safe: absent mode/content = speedrun defaults).
+
+---
+
 ## Task: Multiplayer Match History, Room Archives & Responsive UX — 2026-12-15
 
 Three-level historical archive for multiplayer — **My Match History → Room History → Match Details** — backed by durable `multiplayer_matches` / `multiplayer_match_players` / `multiplayer_match_answers` records via three new `rooms-api` actions. No schema migration required; all tables/columns already existed.
@@ -575,3 +624,45 @@ Secure admin area for inspecting registered users, cloud progress, and synchroni
 **Known limitations:** rooms-api deploy pending (my_stats/my_mistakes return `unknown_action` until then — UI shows a friendly retry state); saved collection is localStorage-only (per-device, per-identity); aggregate mistakes capped at 150 groups/4000 answers; no E2E for new screens until deploy (anon-auth 429 risk).
 
 **Test-environment note:** port 3000 was occupied by a leftover `next dev` process, so Playwright `reuseExistingServer` ran the spec against dev rather than `out/`; code paths identical, build verified separately.
+
+---
+
+## Task: Configurable Multiplayer — play modes, kana categories, custom kanji, Type Romaji — COMPLETE (local, pending deploy)
+
+**Scope:** room owners can now pick game mode (Speedrun Quiz / Type Romaji), kana character categories (basic/dakuten/handakuten — no yōon exists in the catalog, so no yōon toggle), and custom N5 kanji subsets. No commit/push/migration/deploy.
+
+**Engine (`src/game/mpQuestions.ts`, bundled into `mp-engine.js`):**
+
+- `MP_PLAY_MODES`/`isMpPlayMode`, `MP_KANA_TYPES`/`MP_KANA_TYPE_LABELS`, `MpContentConfig` (`kanaTypes`, `kanjiIds`), `normalizeMpContent` (drops unknown ids/types, dedupes, caps kanji at 200).
+- `mpPoolIds`/`mpPoolSize`/`mpTypeRomajiPoolSize` — pool resolution; type mode excludes entries with empty accepted sets. `mpPoolIds` returns null on fully-invalid selections (full-pool fallback).
+- `resolveMpEffectiveCount` — requested count clamped to deck max AND pool size; pools never padded.
+- `buildMpQuestions(deckId, seed, count, content?)` — content-aware speedrun builder (backward compatible: absent content = legacy path).
+- `buildMpTypeQuestions` — deterministic typeRomaji sequence reusing solo typer accepted-answer rules (`kanaTyperEntry`/`kanjiTyperEntry`, now exported from `src/data/typer.ts`); questions carry `typePrompt`/`freeTextAccepted`/`freeTextCanonical`.
+- `toMpPublicQuestion`/`normalizeMpQuestions`/`MpPublicQuestion` carry `typePrompt` (never accepted answers). `resolveMatchQuestions` handles legacy seed rebuild for both modes.
+- `MP_MODE_LABELS`/`mpModeLabel`/`describeMpContent` — shared display helpers.
+
+**Migration `drizzle/migrations/0008_mp_typed_answers.sql` (NOT applied):**
+
+- `multiplayer_match_answers.answer_text` (nullable, ≤100 chars check).
+- `submit_mp_typed_answer` RPC — mirrors `submit_mp_answer` (membership, window, sequential order, timing bounds, 250ms floor, speedrunPoints, standings readback) but judges via answer_key `{t:"type", accepted:[...]}` romaji list (trim+lowercase). MC entries reject typed submissions; service-role only.
+
+**Backend (`supabase/functions/rooms-api/index.ts`, NOT deployed):**
+
+- `validateRoomSettings` — single validator for create + update_settings: mode allowlist, typeRomaji deck support (vocab-opposites excluded), content normalization per deck, explicit-empty-selection rejection, pool≥1 + effective-count check. Settings JSONB: `{mode, deckId, content?, questionCount, maxPlayers, requireReady}` — backward compatible (absent mode = speedrun).
+- `handleStartMatch` — mode-aware build; answer_key entries `{t:"type", label, accepted, options:0}` for typed questions; `question_count` = effective count.
+- `handleSubmitAnswer` — `answerText` (sanitized: control chars stripped, ≤200) routes to `submit_mp_typed_answer`; PGRST202/missing → legacy TS path which implements identical typed validation and retries without `answer_text` on pre-0008 schemas.
+- `matchAnswerKey` legacy rebuild is mode/content-aware; `buildMatchReview` selects `answer_text` (typed picks show romaji in review); `my_matches`/`room_history` entries carry `mode`+`content`; `preview_room` returns `mode`.
+
+**Client:**
+
+- `mpApi.ts` — `MpRoomSettings.mode: MpPlayMode` + `content`, `normalizeMpSettings` shared normalizer, history/preview types.
+- `MpConfigFields.tsx` (new) — mode select, deck select, kana category checkboxes, kanji custom picker (search + all/reset), question count, live pool/effective-count readout. Used by create form and host lobby "Edit game settings" (update_settings).
+- `MultiplayerScreen` — create form uses MpConfigFields; lobby shows config summary + host editor; match view renders a romaji input + Enter submit for `typePrompt` questions (options path unchanged); join preview shows mode.
+- `MpHistoryScreen` — mode + content labels on match cards, room timeline, and match detail.
+- `globals.css` — `.mp-type-form`, `.mp-config*`, `.mp-kanji-picker*`, `.mp-config-edit`.
+
+**Tests:** `mpQuestions.test.ts` +13 (modes, content normalize, pool sizes, effective counts, typed-question shape/sanitization, describeMpContent). `npm run verify` PASS (202 tests) · `npm run build` PASS.
+
+**Deploy order (when authorized):** apply migration 0008 → deploy rooms-api → deploy site. Typed answers degrade gracefully pre-0008 (legacy path retries without `answer_text`); `submit_mp_typed_answer` missing falls back to TS path.
+
+**Known limitations:** ambiguous kanji readings all accepted (same as solo typer — product decision deferred); kana distractor pools shrink with tiny subsets (options may be <4 for very small pools — server accepts); E2E against prod blocked until deploy; `mp-engine.js` must be regenerated whenever `mpQuestions.ts` changes (esbuild command in file header).

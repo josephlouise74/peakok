@@ -18,6 +18,7 @@ import {
   type MpRoomArchiveMatch,
 } from "../../game/mpApi";
 import { getMpIdentity, type MpIdentity } from "../../game/mpSession";
+import { describeMpContent, mpModeLabel } from "../../game/mpQuestions";
 import {
   consumeMpHistoryOpen,
   practiceSetsFromDetail,
@@ -368,7 +369,7 @@ export function MpHistoryScreen({
                 <button
                   key={value}
                   type="button"
-                  className={`mp-hist-chip tactile${segment === value ? "is-active" : ""}`}
+                  className={`mp-hist-chip tactile${segment === value ? " is-active" : ""}`}
                   aria-pressed={segment === value}
                   onClick={() => setSegment(value)}
                 >
@@ -437,7 +438,7 @@ export function MpHistoryScreen({
                         </button>
                         <code className="mp-hist-card__code">{e.roomCode}</code>
                         <span
-                          className={`mp-hist-badge${e.status === "completed" ? "mp-hist-badge--done" : ""}`}
+                          className={`mp-hist-badge${e.status === "completed" ? " mp-hist-badge--done" : ""}`}
                         >
                           {matchStatusLabel(e.status)}
                         </span>
@@ -447,6 +448,10 @@ export function MpHistoryScreen({
                         {formatDateTime(Date.parse(e.endedAt ?? e.startedAt))} · {e.questionCount}{" "}
                         questions · {e.playerCount} players
                         {e.deckId ? ` · ${getDeck(e.deckId as DeckId)?.name ?? e.deckId}` : ""}
+                        {e.mode ? ` · ${mpModeLabel(e.mode)}` : ""}
+                        {e.deckId && e.content
+                          ? ` (${describeMpContent(e.deckId as DeckId, e.content) ?? "custom"})`
+                          : ""}
                       </p>
                       <div className="mp-hist-card__foot">
                         <span className="mp-hist-card__me">
@@ -564,6 +569,10 @@ export function MpHistoryScreen({
                           <span className="mp-hist-timeline__meta">
                             {formatDateTime(Date.parse(m.endedAt ?? m.startedAt))} · {m.playerCount}{" "}
                             players · {m.questionCount} questions
+                            {m.mode ? ` · ${mpModeLabel(m.mode)}` : ""}
+                            {m.deckId && m.content
+                              ? ` (${describeMpContent(m.deckId as DeckId, m.content) ?? "custom"})`
+                              : ""}
                           </span>
                           <span className="mp-hist-timeline__result">
                             You: <strong>{rankBadge(m.me?.rank)}</strong> ·{" "}
@@ -571,7 +580,7 @@ export function MpHistoryScreen({
                             {m.me?.rank === 1 && <Trophy size={14} aria-label="First place" />}
                           </span>
                           <span
-                            className={`mp-hist-badge${m.status === "completed" ? "mp-hist-badge--done" : ""}`}
+                            className={`mp-hist-badge${m.status === "completed" ? " mp-hist-badge--done" : ""}`}
                           >
                             {matchStatusLabel(m.status)}
                           </span>
@@ -633,7 +642,13 @@ export function MpHistoryScreen({
                       )}`
                     : ""}
                   {" · "}
-                  {detail.match.questionCount} questions · {detail.match.settings.deckId}
+                  {detail.match.questionCount} questions · {mpModeLabel(detail.match.settings.mode)}{" "}
+                  ·{" "}
+                  {getDeck(detail.match.settings.deckId as DeckId)?.name ??
+                    detail.match.settings.deckId}
+                  {describeMpContent(detail.match.settings.deckId, detail.match.settings.content)
+                    ? ` (${describeMpContent(detail.match.settings.deckId, detail.match.settings.content)})`
+                    : ""}
                 </p>
                 {detail.room && (
                   <button

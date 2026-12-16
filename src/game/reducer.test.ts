@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { appReducer, initialAppState } from "./reducer";
 import { defaultSave } from "./save";
 import { speedrunPoints } from "./scoring";
-import type { AppState } from "../types";
+import type { AppState, QuizQuestion } from "../types";
 
 const NOW = 1_700_000_000_000;
 
@@ -418,5 +418,68 @@ describe("mpPractice rounds", () => {
     expect(restarted.screen).toBe("mpPractice");
     expect(restarted.questions.map((q) => q.itemId)).toEqual(["i1", "i2"]);
     expect(restarted.score).toBe(0);
+  });
+
+  it("typed practice questions submit via submitRecallText", () => {
+    const typed: QuizQuestion[] = [
+      {
+        itemId: "hira-kya",
+        prompt: "きゃ",
+        options: [],
+        answerIndex: -1,
+        answerLabel: "kya",
+        itemLabel: "きゃ",
+        originDeckId: "hiragana",
+        typePrompt: "Type the romaji",
+        freeTextAccepted: ["kya"],
+        freeTextCanonical: "kya",
+      },
+    ];
+    let state = appReducer(initialAppState(), {
+      type: "startMpPractice",
+      deckId: "hiragana",
+      questions: typed,
+      now: NOW,
+    });
+    expect(state.screen).toBe("mpPractice");
+    state = appReducer(state, {
+      type: "submitRecallText",
+      value: "KYA",
+      now: NOW + 100,
+    });
+    expect(state.committed).toBe(true);
+    expect(state.answers[0].isCorrect).toBe(true);
+    expect(state.answers[0].chosen).toBe("KYA");
+    state = appReducer(state, { type: "advance", now: NOW + 200 });
+    expect(state.screen).toBe("mpPracticeDone");
+  });
+
+  it("typed practice rejects wrong romaji and non-mpPractice screens", () => {
+    const typed: QuizQuestion[] = [
+      {
+        itemId: "hira-kya",
+        prompt: "きゃ",
+        options: [],
+        answerIndex: -1,
+        answerLabel: "kya",
+        itemLabel: "きゃ",
+        freeTextAccepted: ["kya"],
+        freeTextCanonical: "kya",
+      },
+    ];
+    let state = appReducer(initialAppState(), {
+      type: "startMpPractice",
+      deckId: "hiragana",
+      questions: typed,
+      now: NOW,
+    });
+    state = appReducer(state, {
+      type: "submitRecallText",
+      value: "kwa",
+      now: NOW + 100,
+    });
+    expect(state.committed).toBe(true);
+    expect(state.answers[0].isCorrect).toBe(false);
+    expect(state.mistakes).toHaveLength(1);
   });
 });

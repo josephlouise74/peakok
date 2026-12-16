@@ -38,10 +38,13 @@ export interface KanaChartRow {
  */
 export function buildKanaChart(entries: readonly KanaEntry[]): {
   rows: readonly KanaChartRow[];
+  /** yōon combos — carry a base row for filtering but don't fit the grid */
+  yoon: readonly KanaEntry[];
   extras: readonly KanaEntry[];
 } {
   const charted = entries.filter((entry) => entry.row !== null);
-  const extras = entries.filter((entry) => entry.row === null);
+  const yoon = entries.filter((entry) => entry.type === "yoon");
+  const extras = entries.filter((entry) => entry.row === null && entry.type !== "yoon");
 
   const rows: KanaChartRow[] = KANA_ROW_ORDER.map((row) => {
     const rowEntries = charted.filter((entry) => entry.row === row);
@@ -65,5 +68,5 @@ export function buildKanaChart(entries: readonly KanaEntry[]): {
     return { row, cells };
   });
 
-  return { rows, extras };
+  return { rows, yoon, extras };
 }

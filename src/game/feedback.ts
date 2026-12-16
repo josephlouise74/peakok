@@ -15,7 +15,10 @@ export interface AnswerFeedback {
 export function answerFeedback(state: AppState, optionIndex: number): AnswerFeedback | null {
   const question = state.questions[state.currentIndex];
   if (
-    (state.screen !== "quiz" && state.screen !== "survival" && state.screen !== "flashcards") ||
+    (state.screen !== "quiz" &&
+      state.screen !== "survival" &&
+      state.screen !== "flashcards" &&
+      state.screen !== "mpPractice") ||
     state.roundEnded ||
     state.committed ||
     !question ||
@@ -66,9 +69,11 @@ export function cardGradeFeedback(state: AppState, correct: boolean): AnswerFeed
  *  when the submit should be ignored. */
 export function recallTextFeedback(state: AppState, value: string): AnswerFeedback | null {
   const question = state.questions[state.currentIndex];
+  const recallScreen =
+    (state.screen === "flashcards" && state.mode === "flashcards") ||
+    (state.screen === "mpPractice" && state.mode === "mpPractice");
   if (
-    state.screen !== "flashcards" ||
-    state.mode !== "flashcards" ||
+    !recallScreen ||
     state.roundEnded ||
     state.committed ||
     !question ||

@@ -4357,6 +4357,173 @@ h2 {
   text-align: center;
 }
 
+/* typeRomaji answer entry */
+.mp-type-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.mp-type-form .mp-field {
+  flex: 1;
+}
+
+.mp-type-form input {
+  font-size: 1.25rem;
+  letter-spacing: 0.04em;
+}
+
+/* room game-configuration controls (create form + host lobby editor) */
+.mp-config {
+  display: grid;
+  gap: 0.875rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.mp-config__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.mp-config__presets-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-right: 0.25rem;
+}
+
+.mp-config__preset {
+  font-size: 0.8125rem;
+}
+
+.mp-config__rows {
+  font-size: 0.8125rem;
+}
+
+.mp-config__rows summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 0.25rem 0;
+}
+
+.mp-config__rows-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.25rem 0.75rem;
+  padding: 0.375rem 0;
+}
+
+.mp-practice-type {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.mp-practice-type__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-practice-type__submit {
+  flex-shrink: 0;
+}
+
+.mp-review__type,
+.mp-review__accepted {
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.mp-config__group {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.mp-config__group legend {
+  padding: 0 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.mp-config__group:disabled {
+  opacity: 0.6;
+}
+
+.mp-config__warn {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--danger, #d33);
+}
+
+.mp-kanji-picker {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.mp-kanji-picker input[type="search"] {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.mp-kanji-picker__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.mp-kanji-picker__bar span {
+  flex: 1;
+}
+
+.mp-kanji-picker__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.25rem 0.75rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.mp-kanji-picker__meta {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.mp-config-edit {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+}
+
+.mp-lobby__config {
+  margin: 0;
+}
+
 @keyframes mp-score-pop {
   0% {
     transform: scale(1);
@@ -4504,6 +4671,11 @@ h2 {
 
 .mp-feedback strong {
   font-size: 1.125rem;
+}
+
+.mp-accepted {
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 
 .mp-correct {

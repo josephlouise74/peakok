@@ -51,7 +51,11 @@ export function MpQuestionReview({ review }: { review: MpReviewQuestion[] }) {
             <p className="mp-review__prompt font-kana">
               {q.index + 1}. {q.prompt}
             </p>
+            {q.typePrompt && <p className="mp-review__type">{q.typePrompt}</p>}
             <p className="mp-review__answer">Answer: {q.answerLabel ?? "—"}</p>
+            {q.acceptedAnswers && q.acceptedAnswers.length > 0 && (
+              <p className="mp-review__accepted">Accepted: {q.acceptedAnswers.join(", ")}</p>
+            )}
             <ul className="mp-review__picks">
               {q.picks.map((p, i) => (
                 <li key={i} className={p.isCorrect ? "mp-correct" : "mp-wrong"}>

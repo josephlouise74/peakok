@@ -20,7 +20,17 @@ import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 // without trusting the client. Regenerate: npx esbuild src/game/mpQuestions.ts
 //   --bundle --format=esm --platform=neutral \
 //   --outfile=supabase/functions/rooms-api/mp-engine.js
-import { buildMpQuestions, isMpDeckId, resolveMpQuestionCount } from "./mp-engine.js";
+import {
+  buildMpQuestions,
+  buildMpTypeQuestions,
+  isMpDeckId,
+  isMpPlayMode,
+  mpDeckSupportsTypeRomaji,
+  mpPoolSize,
+  mpTypeRomajiPoolSize,
+  normalizeMpContent,
+  resolveMpQuestionCount,
+} from "./mp-engine.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -45,13 +55,6 @@ const PASSCODE_LOCK_MS = 10 * 60 * 1000;
 const MAX_RESPONSE_MS = 120_000;
 const MIN_SCORE_MS = 250; // scoring floor — see submit_answer comment
 
-const DECK_IDS = new Set(["hiragana", "katakana", "kanji-n5", "vocab-opposites"]);
-const SPEEDRUN_COUNTS: Record<string, number> = {
-  hiragana: 20,
-  katakana: 20,
-  "kanji-n5": 10,
-  "vocab-opposites": 20,
-};
 const ALLOWED_QUESTION_COUNTS = new Set([10, 20]);
 
 const ACTIONS = new Set([
@@ -405,14 +408,18 @@ interface MatchRow {
 }
 
 interface AnswerKeyEntry {
-  /** canonical option index of the correct answer */
-  i: number;
+  /** canonical option index of the correct answer (multiple-choice only) */
+  i?: number;
   /** display label of the correct answer (revealed after submission) */
   label: string;
-  /** acceptable alternates (e.g. romaji variants) — informational */
+  /** acceptable alternates (e.g. romaji variants) — informational for
+   *  multiple-choice; the authoritative accepted set for type questions */
   accepted?: string[] | null;
-  /** number of options on this question */
+  /** number of options on this question (0 for type questions) */
   options: number;
+  /** "type" marks a typeRomaji question — validated via `accepted` romaji
+   *  list instead of an option index */
+  t?: string;
 }
 
 async function latestMatch(db: SupabaseClient, roomId: string) {
@@ -436,7 +443,14 @@ function publicQuestion(q: Record<string, unknown>): Record<string, unknown> {
     options: Array.isArray(q.options) ? [...(q.options as unknown[])] : [],
     itemLabel: q.itemLabel,
   };
-  for (const k of ["promptHint", "speak", "kind", "listen", "originDeckId"] as const) {
+  for (const k of [
+    "promptHint",
+    "speak",
+    "kind",
+    "listen",
+    "originDeckId",
+    "typePrompt",
+  ] as const) {
     if (q[k] !== undefined && q[k] !== null) out[k] = q[k];
   }
   return out;
@@ -449,17 +463,31 @@ function matchAnswerKey(match: MatchRow): AnswerKeyEntry[] | null {
     return match.answer_key;
   }
   try {
-    const settings = match.settings_snapshot ?? {};
+    const settings = (match.settings_snapshot ?? {}) as Record<string, unknown>;
     const deckId = String(settings.deckId ?? "hiragana");
     if (!isMpDeckId(deckId)) return null;
-    const questions = buildMpQuestions(deckId, match.seed, match.question_count);
+    const mode = isMpPlayMode(settings.mode) ? settings.mode : "speedrun";
+    const content = normalizeMpContent(settings.content);
+    const questions =
+      mode === "typeRomaji" && mpDeckSupportsTypeRomaji(deckId)
+        ? buildMpTypeQuestions(deckId, match.seed, match.question_count, content)
+        : buildMpQuestions(deckId, match.seed, match.question_count, content);
     if (questions.length !== match.question_count) return null;
-    return questions.map((q) => ({
-      i: q.answerIndex,
-      label: q.answerLabel,
-      accepted: q.accepted ? [...q.accepted] : null,
-      options: q.options.length,
-    }));
+    return questions.map((q) =>
+      mode === "typeRomaji" && q.freeTextAccepted && q.freeTextAccepted.length > 0
+        ? {
+            t: "type",
+            label: q.answerLabel,
+            accepted: [...q.freeTextAccepted],
+            options: 0,
+          }
+        : {
+            i: q.answerIndex,
+            label: q.answerLabel,
+            accepted: q.accepted ? [...q.accepted] : null,
+            options: q.options.length,
+          },
+    );
   } catch {
     return null;
   }
@@ -678,6 +706,137 @@ async function finalizeMatch(db: SupabaseClient, matchId: string, callerToken?: 
 
 /* --------------------------------- actions ------------------------------- */
 
+/** Effective question count for a mode/deck/content combo: requested count
+ *  clamped to the deck max AND the configured pool — pools are never padded
+ *  with duplicates. Type Romaji uses its own pool size because entries with
+ *  empty accepted-answer sets are excluded from that mode. */
+function mpEffectiveCount(
+  mode: string,
+  deckId: string,
+  content: Record<string, unknown>,
+  requested?: number,
+): number {
+  if (!isMpDeckId(deckId)) return 0;
+  const cfg = normalizeMpContent(content);
+  const pool = mode === "typeRomaji" ? mpTypeRomajiPoolSize(deckId, cfg) : mpPoolSize(deckId, cfg);
+  return Math.min(resolveMpQuestionCount(deckId, requested), pool);
+}
+
+/** Validate a full room-settings candidate (used for create, and for
+ *  update_settings after merging the host's patch over stored settings).
+ *  Returns the sanitized settings JSONB or a user-facing error. Mode/content
+ *  combinations that cannot produce questions are rejected here so bad
+ *  configs never reach start_match. */
+function validateRoomSettings(
+  input: Record<string, unknown>,
+): { ok: true; settings: Record<string, unknown> } | { ok: false; code: string; message: string } {
+  const rawDeck = typeof input.deckId === "string" ? input.deckId : "hiragana";
+  if (!isMpDeckId(rawDeck)) return { ok: false, code: "invalid_deck", message: "Unsupported deck" };
+  const deckId = rawDeck;
+
+  const rawMode = input.mode === undefined || input.mode === null ? "speedrun" : input.mode;
+  if (!isMpPlayMode(rawMode)) {
+    return { ok: false, code: "invalid_mode", message: "Unsupported game mode" };
+  }
+  const mode = rawMode;
+  if (mode === "typeRomaji" && !mpDeckSupportsTypeRomaji(deckId)) {
+    return {
+      ok: false,
+      code: "invalid_mode",
+      message: "Type Romaji is not available for this deck",
+    };
+  }
+
+  // content: reject explicit empty selections; normalize everything else.
+  const rawContent = input.content;
+  if (rawContent !== undefined && rawContent !== null && typeof rawContent !== "object") {
+    return { ok: false, code: "invalid_content", message: "Invalid content selection" };
+  }
+  const c = (rawContent ?? {}) as Record<string, unknown>;
+  if (Array.isArray(c.kanaTypes) && c.kanaTypes.length === 0) {
+    return {
+      ok: false,
+      code: "invalid_content",
+      message: "Select at least one kana category",
+    };
+  }
+  if (Array.isArray(c.kanjiIds) && c.kanjiIds.length === 0) {
+    return { ok: false, code: "invalid_content", message: "Select at least one kanji" };
+  }
+  if (Array.isArray(c.kanaRows) && c.kanaRows.length === 0) {
+    return {
+      ok: false,
+      code: "invalid_content",
+      message: "Select at least one kana row",
+    };
+  }
+  const normalized = normalizeMpContent(rawContent);
+  // keep only the fields that apply to this deck; a non-empty raw selection
+  // that normalizes to nothing means every value was invalid → reject.
+  const content: Record<string, unknown> = {};
+  if (deckId === "hiragana" || deckId === "katakana") {
+    if (Array.isArray(c.kanaTypes) && c.kanaTypes.length > 0 && !normalized.kanaTypes) {
+      return {
+        ok: false,
+        code: "invalid_content",
+        message: "No valid kana categories selected",
+      };
+    }
+    if (normalized.kanaTypes) content.kanaTypes = [...normalized.kanaTypes];
+    if (Array.isArray(c.kanaRows) && c.kanaRows.length > 0 && !normalized.kanaRows) {
+      return {
+        ok: false,
+        code: "invalid_content",
+        message: "No valid kana rows selected",
+      };
+    }
+    if (normalized.kanaRows) content.kanaRows = [...normalized.kanaRows];
+  } else if (deckId === "kanji-n5") {
+    if (Array.isArray(c.kanjiIds) && c.kanjiIds.length > 0 && !normalized.kanjiIds) {
+      return {
+        ok: false,
+        code: "invalid_content",
+        message: "No valid kanji selected",
+      };
+    }
+    if (normalized.kanjiIds) content.kanjiIds = [...normalized.kanjiIds];
+  }
+
+  // the configured pool must be able to produce at least one question
+  const requestedForPool = ALLOWED_QUESTION_COUNTS.has(Number(input.questionCount))
+    ? Number(input.questionCount)
+    : undefined;
+  const effective = mpEffectiveCount(mode, deckId, content, requestedForPool);
+  if (effective < 1) {
+    return {
+      ok: false,
+      code: "invalid_content",
+      message: "Selected content has no questions",
+    };
+  }
+
+  const requestedCount = Number(input.questionCount);
+  const questionCount = resolveMpQuestionCount(
+    deckId,
+    ALLOWED_QUESTION_COUNTS.has(requestedCount) ? requestedCount : undefined,
+  );
+
+  const settings: Record<string, unknown> = {
+    mode,
+    deckId,
+    questionCount,
+  };
+  if (Object.keys(content).length > 0) settings.content = content;
+  if (typeof input.maxPlayers === "number") {
+    settings.maxPlayers = Math.min(
+      MAX_PLAYERS,
+      Math.max(MIN_PLAYERS, Math.trunc(input.maxPlayers)),
+    );
+  }
+  if (typeof input.requireReady === "boolean") settings.requireReady = input.requireReady;
+  return { ok: true, settings };
+}
+
 async function handleCreateRoom(db: SupabaseClient, caller: Caller, body: Record<string, unknown>) {
   if (!(await rateLimit(db, `create:${caller.userId}`, 10, 24 * 60 * 60 * 1000))) {
     return err("rate_limited", "Too many rooms created — try again later", 429);
@@ -685,16 +844,8 @@ async function handleCreateRoom(db: SupabaseClient, caller: Caller, body: Record
   const name = sanitizeName(body.name, MAX_NAME);
   if (!name) return err("invalid_name", "Room name is required (max 40 chars)");
 
-  const deckId = typeof body.deckId === "string" ? body.deckId : "hiragana";
-  if (!DECK_IDS.has(deckId)) return err("invalid_deck", "Unsupported deck");
-
-  const maxPlayers = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, Number(body.maxPlayers) || 4));
-  const requestedCount = Number(body.questionCount);
-  // clamp to the deck's speedrun maximum (mirrors src/game/mpQuestions.ts)
-  const questionCount = Math.min(
-    ALLOWED_QUESTION_COUNTS.has(requestedCount) ? requestedCount : 20,
-    SPEEDRUN_COUNTS[deckId] ?? 20,
-  );
+  const parsed = validateRoomSettings(body);
+  if (!parsed.ok) return err(parsed.code, parsed.message);
 
   let passcodeHash: string | null = null;
   let passcodeSalt: string | null = null;
@@ -726,13 +877,7 @@ async function handleCreateRoom(db: SupabaseClient, caller: Caller, body: Record
         passcode_salt: passcodeSalt,
         host_user_id: caller.userId,
         status: "waiting",
-        settings: {
-          mode: "speedrun",
-          deckId,
-          questionCount,
-          maxPlayers,
-          requireReady: body.requireReady === true,
-        },
+        settings: parsed.settings,
         created_by: caller.userId,
         expires_at: expiresAt,
       })
@@ -783,6 +928,7 @@ async function handlePreviewRoom(db: SupabaseClient, body: Record<string, unknow
       playerCount: members.filter((m) => m.status !== "left").length,
       maxPlayers: Number((swept.settings as Record<string, unknown>).maxPlayers) || 4,
       deckId: (swept.settings as Record<string, unknown>).deckId ?? null,
+      mode: (swept.settings as Record<string, unknown>).mode ?? "speedrun",
       joinable,
     },
   });
@@ -1013,7 +1159,7 @@ async function buildMatchReview(
   const [{ data: answers }, { data: mps }] = await Promise.all([
     db
       .from("multiplayer_match_answers")
-      .select("match_player_id, question_index, option_index, is_correct, response_ms")
+      .select("match_player_id, question_index, option_index, answer_text, is_correct, response_ms")
       .eq("match_id", match.id),
     db.from("multiplayer_match_players").select("id, display_name").eq("match_id", match.id),
   ]);
@@ -1027,11 +1173,14 @@ async function buildMatchReview(
     const oi =
       a.option_index === null || a.option_index === undefined ? null : Number(a.option_index);
     const mpId = String(a.match_player_id);
+    const typed =
+      a.answer_text === null || a.answer_text === undefined ? null : String(a.answer_text);
     const list = picksByQ.get(qi) ?? [];
     list.push({
       name: nameById.get(mpId) ?? "Player",
       optionIndex: oi,
-      optionLabel: oi === null ? "—" : String(opts[oi] ?? `#${oi}`),
+      optionLabel:
+        oi !== null ? String(opts[oi] ?? `#${oi}`) : typed !== null && typed !== "" ? typed : "—",
       isCorrect: a.is_correct === true,
       isSelf: selfMatchPlayerId != null && mpId === selfMatchPlayerId,
       responseMs: Number(a.response_ms) || 0,
@@ -1045,6 +1194,10 @@ async function buildMatchReview(
     options: Array.isArray(q.options) ? q.options : [],
     answerIndex: key[i]?.i ?? null,
     answerLabel: key[i]?.label ?? null,
+    // typed questions: the full accepted romaji set, revealed post-match so
+    // players see every valid reading — never sent before completion
+    acceptedAnswers: key[i]?.t === "type" ? (key[i]?.accepted ?? null) : null,
+    typePrompt: typeof q.typePrompt === "string" ? q.typePrompt : null,
     picks: picksByQ.get(i) ?? [],
   }));
 }
@@ -1106,30 +1259,37 @@ async function handleUpdateSettings(
   if (room.status !== "waiting")
     return err("room_closed", "Settings are locked once the match starts", 409);
 
-  const settingsPatch: Record<string, unknown> = {};
   const roomPatch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (typeof body.name === "string") {
     const name = sanitizeName(body.name, MAX_NAME);
     if (!name) return err("invalid_name", "Room name is required (max 40 chars)");
     roomPatch.name = name;
   }
-  if (typeof body.maxPlayers === "number") {
-    settingsPatch.maxPlayers = Math.min(
-      MAX_PLAYERS,
-      Math.max(MIN_PLAYERS, Math.trunc(body.maxPlayers)),
-    );
-  }
-  if (typeof body.questionCount === "number" && ALLOWED_QUESTION_COUNTS.has(body.questionCount)) {
-    settingsPatch.questionCount = body.questionCount;
-  }
-  if (typeof body.deckId === "string" && DECK_IDS.has(body.deckId)) {
-    settingsPatch.deckId = body.deckId;
-  }
-  if (typeof body.requireReady === "boolean") {
-    settingsPatch.requireReady = body.requireReady;
-  }
-  if (Object.keys(settingsPatch).length > 0) {
-    roomPatch.settings = { ...(room.settings as Record<string, unknown>), ...settingsPatch };
+  // gameplay fields are validated as one merged candidate so mode/deck/
+  // content combinations that can't produce questions are rejected atomically
+  const gameplayTouched =
+    body.mode !== undefined ||
+    body.deckId !== undefined ||
+    body.content !== undefined ||
+    body.questionCount !== undefined ||
+    body.maxPlayers !== undefined ||
+    body.requireReady !== undefined;
+  if (gameplayTouched) {
+    const current = (room.settings ?? {}) as Record<string, unknown>;
+    const candidate: Record<string, unknown> = { ...current };
+    for (const k of [
+      "mode",
+      "deckId",
+      "content",
+      "questionCount",
+      "maxPlayers",
+      "requireReady",
+    ] as const) {
+      if (body[k] !== undefined) candidate[k] = body[k];
+    }
+    const parsed = validateRoomSettings(candidate);
+    if (!parsed.ok) return err(parsed.code, parsed.message);
+    roomPatch.settings = parsed.settings;
   }
   if (Object.keys(roomPatch).length === 1)
     return err("nothing_to_update", "No valid settings provided");
@@ -1157,11 +1317,20 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
   if (settings.requireReady === true && members.some((m) => m.is_ready !== true)) {
     return err("not_ready", "All players must ready up before the match starts", 409);
   }
-  const deckId = String(settings.deckId ?? "hiragana");
-  const questionCount = resolveMpQuestionCount(
-    isMpDeckId(deckId) ? deckId : "hiragana",
+  const deckId = isMpDeckId(settings.deckId) ? settings.deckId : "hiragana";
+  const mode = isMpPlayMode(settings.mode) ? settings.mode : "speedrun";
+  const content = normalizeMpContent(settings.content);
+  // effective count = requested clamped to deck max AND configured pool —
+  // custom pools are never padded with duplicates
+  const questionCount = mpEffectiveCount(
+    mode,
+    deckId,
+    content,
     Number(settings.questionCount) || undefined,
   );
+  if (questionCount < 1) {
+    return err("invalid_content", "Room settings select no questions", 409);
+  }
   // engineSeed is SECRET — it is the only input that reproduces the answer
   // key, so it is stored on the match row but NEVER serialized to clients.
   // publicSeed is unrelated cosmetic data safe to expose via publicRoom.
@@ -1176,17 +1345,27 @@ async function handleStartMatch(db: SupabaseClient, caller: Caller, body: Record
   let builtQuestions: Record<string, unknown>[] | null = null;
   let answerKey: AnswerKeyEntry[] | null = null;
   try {
-    if (isMpDeckId(deckId)) {
-      const questions = buildMpQuestions(deckId, engineSeed, questionCount);
-      if (questions.length === questionCount) {
-        answerKey = questions.map((q) => ({
-          i: q.answerIndex,
-          label: q.answerLabel,
-          accepted: q.accepted ? [...q.accepted] : null,
-          options: q.options.length,
-        }));
-        builtQuestions = questions.map(publicQuestion);
-      }
+    const isTypeMode = mode === "typeRomaji" && mpDeckSupportsTypeRomaji(deckId);
+    const questions = isTypeMode
+      ? buildMpTypeQuestions(deckId, engineSeed, questionCount, content)
+      : buildMpQuestions(deckId, engineSeed, questionCount, content);
+    if (questions.length === questionCount) {
+      answerKey = questions.map((q) =>
+        isTypeMode && q.freeTextAccepted && q.freeTextAccepted.length > 0
+          ? {
+              t: "type",
+              label: q.answerLabel,
+              accepted: [...q.freeTextAccepted],
+              options: 0,
+            }
+          : {
+              i: q.answerIndex,
+              label: q.answerLabel,
+              accepted: q.accepted ? [...q.accepted] : null,
+              options: q.options.length,
+            },
+      );
+      builtQuestions = questions.map(publicQuestion);
     }
   } catch {
     answerKey = null;
@@ -1379,6 +1558,7 @@ const SUBMIT_ERROR_MESSAGES: Record<string, string> = {
   invalid_timing: "Invalid response time",
   engine_error: "Match question data unavailable",
   invalid_option: "Invalid option index",
+  invalid_answer: "Invalid typed answer",
   duplicate: "Answer already recorded",
 };
 
@@ -1403,15 +1583,31 @@ async function handleSubmitAnswer(
   }
   const responseMs = Math.round(Number(body.responseMs));
 
+  // typed (Type Romaji) submissions carry answerText instead of optionIndex.
+  // Strip control chars + cap length before it reaches the RPC/check constraint.
+  const answerText =
+    typeof body.answerText === "string"
+      ? body.answerText.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 200)
+      : null;
+  const isTyped = answerText !== null;
+
   // Fast path: single RPC = one round trip, one transaction (validation,
   // answer insert, player/member updates, standings readback).
-  const { data, error } = await db.rpc("submit_mp_answer", {
-    p_match_id: matchId,
-    p_user_id: caller.userId,
-    p_question_index: qi,
-    p_option_index: optionIndex,
-    p_response_ms: Number.isFinite(responseMs) ? responseMs : -1,
-  });
+  const { data, error } = isTyped
+    ? await db.rpc("submit_mp_typed_answer", {
+        p_match_id: matchId,
+        p_user_id: caller.userId,
+        p_question_index: qi,
+        p_answer_text: answerText,
+        p_response_ms: Number.isFinite(responseMs) ? responseMs : -1,
+      })
+    : await db.rpc("submit_mp_answer", {
+        p_match_id: matchId,
+        p_user_id: caller.userId,
+        p_question_index: qi,
+        p_option_index: optionIndex,
+        p_response_ms: Number.isFinite(responseMs) ? responseMs : -1,
+      });
 
   if (error) {
     // function missing (migration not yet applied) → legacy TS path
@@ -1510,6 +1706,10 @@ async function handleSubmitAnswerLegacy(
   const qi = Number(body.questionIndex);
   const optionIndex =
     body.optionIndex === null || body.optionIndex === undefined ? null : Number(body.optionIndex);
+  const answerText =
+    typeof body.answerText === "string"
+      ? body.answerText.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 200)
+      : null;
   const responseMs = Math.round(Number(body.responseMs));
 
   if (!Number.isInteger(qi) || qi < 0 || qi >= match.question_count) {
@@ -1534,28 +1734,63 @@ async function handleSubmitAnswerLegacy(
   const key = matchAnswerKey(match as MatchRow);
   const expected = key?.[qi];
   if (!expected) return err("engine_error", "Match question data unavailable", 500);
-  if (
-    optionIndex !== null &&
-    (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= expected.options)
-  ) {
-    return err("invalid_option", "Invalid option index");
+
+  const isTyped = answerText !== null;
+  let isCorrect: boolean;
+  let storedAnswerText: string | null = null;
+  if (isTyped) {
+    // typed submissions only valid for typeRomaji questions — the private
+    // answer key's accepted romaji list is authoritative (same rule as the
+    // submit_mp_typed_answer RPC: trim + lowercase).
+    if (expected.t !== "type" || !Array.isArray(expected.accepted)) {
+      return err("invalid_answer", "This match does not accept typed answers");
+    }
+    // same normalization as normalizeRecallText / submit_mp_typed_answer:
+    // lowercase, non-alphanumeric runs collapse to one space, edges trimmed
+    const norm = answerText
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/ +/g, " ")
+      .trim();
+    // store what the player actually typed (control chars already stripped)
+    storedAnswerText = answerText.trim().slice(0, 100) || null;
+    isCorrect = norm.length > 0 && expected.accepted.includes(norm);
+  } else {
+    if (expected.t === "type") {
+      return err("invalid_answer", "This match requires a typed answer");
+    }
+    if (
+      optionIndex !== null &&
+      (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= expected.options)
+    ) {
+      return err("invalid_option", "Invalid option index");
+    }
+    isCorrect = optionIndex !== null && optionIndex === expected.i;
   }
-  const isCorrect = optionIndex !== null && optionIndex === expected.i;
   // floor for scoring: sub-250ms "answers" are treated as the floor so
   // scripted instant-submitters cannot max the speed bonus (documented
   // limitation — a modified client can still read the prompt and answer).
   const scoreMs = Math.max(responseMs, MIN_SCORE_MS);
 
   const points = isCorrect ? speedrunPoints(scoreMs) : 0;
-  const { error: aErr } = await db.from("multiplayer_match_answers").insert({
+  const answerRow: Record<string, unknown> = {
     match_id: matchId,
     match_player_id: mp.id,
     question_index: qi,
-    option_index: optionIndex,
+    option_index: isTyped ? null : optionIndex,
     is_correct: isCorrect,
     response_ms: responseMs,
     points,
-  });
+  };
+  if (storedAnswerText !== null) answerRow.answer_text = storedAnswerText;
+  let { error: aErr } = await db.from("multiplayer_match_answers").insert(answerRow);
+  if (aErr && isTyped && storedAnswerText !== null) {
+    // pre-0008 schema has no answer_text column — retry without it rather
+    // than losing the verdict entirely
+    delete answerRow.answer_text;
+    ({ error: aErr } = await db.from("multiplayer_match_answers").insert(answerRow));
+  }
   if (aErr) {
     if (aErr.code === "23505") return err("duplicate", "Answer already recorded", 409);
     return err("db_error", "Could not record answer", 500);
@@ -1845,6 +2080,8 @@ async function handleMyMatches(db: SupabaseClient, caller: Caller, body: Record<
         endedAt: (m.ended_at as string | null) ?? null,
         questionCount: Number(m.question_count) || 0,
         deckId: typeof settings.deckId === "string" ? settings.deckId : null,
+        mode: typeof settings.mode === "string" ? settings.mode : "speedrun",
+        content: settings.content && typeof settings.content === "object" ? settings.content : null,
         playerCount: playerCount.get(id) ?? 0,
         me: historyMe(meByMatch.get(id)),
         sortAt,
@@ -1938,6 +2175,8 @@ async function handleRoomHistory(
       endedAt: (m.ended_at as string | null) ?? null,
       questionCount: Number(m.question_count) || 0,
       deckId: typeof settings.deckId === "string" ? settings.deckId : null,
+      mode: typeof settings.mode === "string" ? settings.mode : "speedrun",
+      content: settings.content && typeof settings.content === "object" ? settings.content : null,
       playerCount: players.length,
       me: historyMe(players.find((p) => p.user_id === caller.userId)),
       standings: players.map((p) => ({
@@ -2214,7 +2453,7 @@ async function handleMyMistakes(db: SupabaseClient, caller: Caller, body: Record
     const { data } = await db
       .from("multiplayer_match_answers")
       .select(
-        "match_player_id, match_id, question_index, option_index, is_correct, response_ms, created_at",
+        "match_player_id, match_id, question_index, option_index, answer_text, is_correct, response_ms, created_at",
       )
       .in("match_player_id", mpIds.slice(i, i + 100))
       .eq("is_correct", false)
@@ -2254,10 +2493,20 @@ async function handleMyMistakes(db: SupabaseClient, caller: Caller, body: Record
     prompt: string;
     promptHint: string | null;
     speak: string | null;
+    /** typePrompt marks a Type Romaji practice question (typed input,
+     *  no options) — mirrors the QuizQuestion fields the client needs. */
+    typePrompt: string | null;
     options: string[];
-    answerIndex: number | null;
+    /** -1 for typed questions (no canonical option index) */
+    answerIndex: number;
     answerLabel: string | null;
+    /** typed questions: the server-validated accepted romaji set */
+    typeAccepted: string[] | null;
+    /** typed questions: canonical reveal string */
+    typeCanonical: string | null;
     chosenLabel: string | null;
+    /** typed questions: the player's last submitted text */
+    chosenText: string | null;
     missCount: number;
     lastMissedAt: string;
     lastMatchId: string;
@@ -2275,11 +2524,23 @@ async function handleMyMistakes(db: SupabaseClient, caller: Caller, body: Record
     if (!q || typeof q !== "object") continue;
     const key = matchAnswerKey(match as MatchRow);
     const keyEntry = key?.[qi];
-    const answerIndex = typeof keyEntry?.i === "number" ? keyEntry.i : null;
-    if (answerIndex === null) continue; // can't practice without a canonical answer
+    const isTypedQuestion = keyEntry?.t === "type";
+    const answerIndex = typeof keyEntry?.i === "number" ? keyEntry.i : -1;
+    const typeAccepted =
+      isTypedQuestion && Array.isArray(keyEntry?.accepted)
+        ? keyEntry.accepted.filter((v): v is string => typeof v === "string")
+        : null;
+    // a question is practiceable when it has a canonical MC answer or a
+    // non-empty typed accepted set — never fabricate either
+    if (!isTypedQuestion && answerIndex < 0) continue;
+    if (isTypedQuestion && (!typeAccepted || typeAccepted.length === 0)) continue;
     const opts = Array.isArray(q.options) ? (q.options as unknown[]).map(String) : [];
     const oi =
       a.option_index === null || a.option_index === undefined ? null : Number(a.option_index);
+    const submittedText =
+      a.answer_text === null || a.answer_text === undefined
+        ? null
+        : String(a.answer_text).slice(0, 100);
     const settings = (match.settings_snapshot ?? {}) as Record<string, unknown>;
     const deckId = typeof settings.deckId === "string" ? settings.deckId : "unknown";
     const itemId = typeof q.itemId === "string" ? q.itemId : `q${qi}`;
@@ -2287,20 +2548,9 @@ async function handleMyMistakes(db: SupabaseClient, caller: Caller, body: Record
     const groupKey = `${deckId}|${itemId}|${kind ?? ""}`;
     const room = roomById.get(String(match.room_id));
     const createdAt = String(a.created_at ?? "");
-    const existing = groups.get(groupKey);
-    if (existing) {
-      existing.missCount += 1;
-      if (createdAt > existing.lastMissedAt) {
-        existing.lastMissedAt = createdAt;
-        existing.lastMatchId = String(match.id);
-        existing.chosenLabel = oi === null ? null : (opts[oi] ?? null);
-        existing.roomName = String(room?.name ?? "Room");
-        existing.roomCode = String(room?.code ?? "");
-      }
-      continue;
-    }
-    groups.set(groupKey, {
-      key: groupKey,
+    // latest miss drives the practice payload — prompt/options/accepted set
+    // and the most recent submitted answer are all refreshed together
+    const payload = {
       deckId,
       itemId,
       itemLabel: typeof q.itemLabel === "string" ? q.itemLabel : itemId,
@@ -2308,15 +2558,29 @@ async function handleMyMistakes(db: SupabaseClient, caller: Caller, body: Record
       prompt: typeof q.prompt === "string" ? q.prompt : "",
       promptHint: typeof q.promptHint === "string" ? q.promptHint : null,
       speak: typeof q.speak === "string" ? q.speak : null,
+      typePrompt: typeof q.typePrompt === "string" ? q.typePrompt : null,
       options: opts,
       answerIndex,
       answerLabel: typeof keyEntry?.label === "string" ? keyEntry.label : null,
-      chosenLabel: oi === null ? null : (opts[oi] ?? null),
-      missCount: 1,
+      typeAccepted,
+      typeCanonical: isTypedQuestion ? (keyEntry?.label ?? null) : null,
+      chosenLabel: isTypedQuestion ? null : oi === null ? null : (opts[oi] ?? null),
+      chosenText: isTypedQuestion ? submittedText : null,
       lastMissedAt: createdAt,
       lastMatchId: String(match.id),
       roomName: String(room?.name ?? "Room"),
       roomCode: String(room?.code ?? ""),
+    };
+    const existing = groups.get(groupKey);
+    if (existing) {
+      existing.missCount += 1;
+      if (createdAt > existing.lastMissedAt) Object.assign(existing, payload);
+      continue;
+    }
+    groups.set(groupKey, {
+      key: groupKey,
+      missCount: 1,
+      ...payload,
     });
   }
 

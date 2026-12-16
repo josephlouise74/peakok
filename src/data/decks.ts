@@ -34,8 +34,8 @@ export const DECKS: readonly Deck[] = [
     id: "hiragana",
     name: "Hiragana",
     nativeName: "ひらがな",
-    count: 71,
-    quizCount: 71,
+    count: 107,
+    quizCount: 107,
     colorToken: "--deck-hiragana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -45,8 +45,8 @@ export const DECKS: readonly Deck[] = [
     id: "katakana",
     name: "Katakana",
     nativeName: "カタカナ",
-    count: 72,
-    quizCount: 71,
+    count: 108,
+    quizCount: 107,
     colorToken: "--deck-katakana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -127,6 +127,9 @@ export function kanaQuestion(
   const tier = (c: KanaEntry) => (sameRow.has(c.id) ? 0 : sameType.has(c.id) ? 1 : 2);
   const distractors = shuffle(others, random)
     .sort((a, b) => tier(a) - tier(b))
+    // never offer the correct romaji as a distractor — glyph twins like
+    // じ/ぢ ("ji") or じゃ/ぢゃ ("ja") would duplicate the answer option
+    .filter((c) => c.romaji !== entry.romaji)
     .filter((c, index, arr) => arr.findIndex((x) => x.romaji === c.romaji) === index)
     .slice(0, choiceCount - 1);
   const options = shuffle([entry.romaji, ...distractors.map((c) => c.romaji)], random);

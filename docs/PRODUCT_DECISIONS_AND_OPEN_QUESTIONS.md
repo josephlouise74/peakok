@@ -97,6 +97,7 @@ Labels: **Confirmed** / **Recommended** / **Alternative** / **Decision required*
 
 | Date | Decision | By |
 |---|---|---|
+| 2026-12-16 | v1.1: Yōon added as 4th kana category (36 combos/script, canonical gojuon-derived set); gojuon `kanaRows` optional refinement; kanji Type Romaji = Any Valid Reading only (Mode B contextual deferred — no per-kanji reading alignment in data); mixed hira+kata pool deferred (single-DeckId architecture); typed mistakes practice via existing solo typer engine | Implementation task |
 | 2026-12-15 | Documentation package created; no implementation authorized | This task |
 | 2026-12-15 | Phase 0–2 implemented: admin=player navigation, grouped menu, My Profile, sync status; Realtime spike done — private channels enforced, public work | Implementation task |
 | 2026-12-15 | C2–C15 resolved; anonymous auth enabled on prod for mp guests; `user_profiles` + multiplayer schema approved | Implementation task |

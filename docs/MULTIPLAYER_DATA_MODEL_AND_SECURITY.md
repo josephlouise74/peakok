@@ -136,3 +136,14 @@ Realtime authorization: private channel `room:<id>` requires `realtime.messages`
 - Spectator mode — Deferred.
 - Room persistence beyond match — rooms are ephemeral by design; completed rooms retained only for results audit (retention **Decision required**, recommended 30 days then purge via scheduled job).
 - Team/coop entities — Deferred.
+
+## 8. v1.1 schema additions (migrations 0008/0009 — NOT yet applied)
+
+| Change | Detail |
+|---|---|
+| `multiplayer_match_answers.answer_text` | `text null`, CHECK `char_length ≤ 100` — sanitized typed romaji submission; NULL for MC answers. Backward compatible: old rows unaffected, MC path unchanged. |
+| `submit_mp_typed_answer` RPC | `security definer`, service-role EXECUTE only; mirrors `submit_mp_answer` invariants (membership, match window, sequential `answered_count`, 120 s disconnect grace, timing bounds, 250 ms scoring floor, `speedrunPoints`, standings readback, unique-violation → `duplicate`). Validates `p_answer_text` (≤200 chars) against answer-key `accepted` after normalize-parity transform; rejects non-`t:"type"` entries. |
+| `submit_mp_answer` hardening (0009) | `CREATE OR REPLACE` adds an explicit `t:"type"` rejection — closes the bypass where a null `option_index` on a typed question recorded a wrong MC answer and advanced the question. All other invariants byte-identical to 0007. |
+| Grants | Both functions: `revoke all` from public/anon/authenticated, `grant execute` to `service_role` only. |
+
+No new tables, no RLS changes, no client grants — typed answers inherit the existing service-role-only boundary. `answer_text` is only ever returned for the caller's own `match_player_id` rows (review/mistakes), preserving `isSelf` scoping.

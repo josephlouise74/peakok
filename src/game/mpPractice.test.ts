@@ -150,6 +150,54 @@ describe("practiceSetsFromDetail", () => {
     expect(sets.all).toHaveLength(0);
     expect(sets.missed).toHaveLength(0);
   });
+
+  it("includes typed questions via the review acceptedAnswers list", () => {
+    const typedPub: MpPublicQuestion = {
+      itemId: "hira-kya",
+      prompt: "きゃ",
+      options: [],
+      itemLabel: "きゃ",
+      typePrompt: "Type the romaji",
+    };
+    const typedReview: MpReviewQuestion = {
+      index: 0,
+      prompt: "きゃ",
+      itemLabel: "きゃ",
+      options: [],
+      answerIndex: null,
+      answerLabel: "kya",
+      acceptedAnswers: ["kya"],
+      typePrompt: "Type the romaji",
+      picks: [
+        {
+          name: "Me",
+          optionIndex: null,
+          optionLabel: "kja",
+          isCorrect: false,
+          isSelf: true,
+          responseMs: 900,
+        },
+      ],
+    };
+    const m = match({
+      settings: {
+        mode: "typeRomaji",
+        deckId: "hiragana",
+        questionCount: 1,
+        maxPlayers: 4,
+      },
+      questionCount: 1,
+      questions: [typedPub],
+      review: [typedReview],
+    });
+    const sets = practiceSetsFromDetail(m);
+    expect(sets.all).toHaveLength(1);
+    expect(sets.missed).toHaveLength(1);
+    const q = sets.missed[0];
+    expect(q.freeTextAccepted).toEqual(["kya"]);
+    expect(q.typePrompt).toBe("Type the romaji");
+    expect(q.answerIndex).toBe(-1);
+  });
 });
 
 describe("toPracticeQuestion", () => {
@@ -173,6 +221,39 @@ describe("toPracticeQuestion", () => {
     expect(q!.speak).toBe("ねこ");
     expect(q!.kind).toBe("meaning");
     expect(q!.listen).toBe(true);
+  });
+
+  it("builds a typed practice question from an accepted-answer set", () => {
+    const q = toPracticeQuestion(
+      {
+        itemId: "hira-kya",
+        prompt: "きゃ",
+        options: [],
+        itemLabel: "きゃ",
+        typePrompt: "Type the romaji",
+      },
+      null,
+      "kya",
+      "hiragana",
+      { accepted: ["KYA", "kya", "kya"], canonical: "kya", typePrompt: "Type the romaji" },
+    );
+    expect(q).not.toBeNull();
+    expect(q!.options).toEqual([]);
+    expect(q!.answerIndex).toBe(-1);
+    expect(q!.answerLabel).toBe("kya");
+    expect(q!.typePrompt).toBe("Type the romaji");
+    // accepted set is normalized + deduped for checkRecallText
+    expect(q!.freeTextAccepted).toEqual(["kya"]);
+    expect(q!.freeTextCanonical).toBe("kya");
+  });
+
+  it("rejects typed sources with no usable accepted answers", () => {
+    expect(
+      toPracticeQuestion(pubQ("x", "x"), null, null, "hiragana", {
+        accepted: ["", "  "],
+        canonical: null,
+      }),
+    ).toBeNull();
   });
 });
 
@@ -213,6 +294,28 @@ describe("mistakeToQuestion", () => {
   it("returns null for an unknown deck or broken answer", () => {
     expect(mistakeToQuestion(mistake({ deckId: "bogus" }))).toBeNull();
     expect(mistakeToQuestion(mistake({ answerIndex: 99 }))).toBeNull();
+  });
+
+  it("builds a typed question from a typed mistake", () => {
+    const q = mistakeToQuestion(
+      mistake({
+        key: "hiragana|hira-kya|",
+        itemId: "hira-kya",
+        prompt: "きゃ",
+        options: [],
+        answerIndex: -1,
+        answerLabel: "kya",
+        typePrompt: "Type the romaji",
+        typeAccepted: ["kya"],
+        typeCanonical: "kya",
+        chosenText: "kya!",
+        chosenLabel: null,
+      }),
+    );
+    expect(q).not.toBeNull();
+    expect(q!.freeTextAccepted).toEqual(["kya"]);
+    expect(q!.answerLabel).toBe("kya");
+    expect(q!.typePrompt).toBe("Type the romaji");
   });
 });
 

@@ -73,7 +73,46 @@ var SPECS = [
   ["\u3074", "pi", "ha", "handakuten"],
   ["\u3077", "pu", "ha", "handakuten"],
   ["\u307A", "pe", "ha", "handakuten"],
-  ["\u307D", "po", "ha", "handakuten"]
+  ["\u307D", "po", "ha", "handakuten"],
+  // yōon — 36 (12 rows × ya/yu/yo). Row = the base gojuon row for
+  // distractor grouping and row-level filtering. ぢゃ/ぢゅ/ぢょ are
+  // valid but unused in modern Japanese; they read ja/ju/jo.
+  ["\u304D\u3083", "kya", "ka", "yoon"],
+  ["\u304D\u3085", "kyu", "ka", "yoon"],
+  ["\u304D\u3087", "kyo", "ka", "yoon"],
+  ["\u3057\u3083", "sha", "sa", "yoon", ["sha", "sya"]],
+  ["\u3057\u3085", "shu", "sa", "yoon", ["shu", "syu"]],
+  ["\u3057\u3087", "sho", "sa", "yoon", ["sho", "syo"]],
+  ["\u3061\u3083", "cha", "ta", "yoon", ["cha", "tya"]],
+  ["\u3061\u3085", "chu", "ta", "yoon", ["chu", "tyu"]],
+  ["\u3061\u3087", "cho", "ta", "yoon", ["cho", "tyo"]],
+  ["\u306B\u3083", "nya", "na", "yoon"],
+  ["\u306B\u3085", "nyu", "na", "yoon"],
+  ["\u306B\u3087", "nyo", "na", "yoon"],
+  ["\u3072\u3083", "hya", "ha", "yoon"],
+  ["\u3072\u3085", "hyu", "ha", "yoon"],
+  ["\u3072\u3087", "hyo", "ha", "yoon"],
+  ["\u307F\u3083", "mya", "ma", "yoon"],
+  ["\u307F\u3085", "myu", "ma", "yoon"],
+  ["\u307F\u3087", "myo", "ma", "yoon"],
+  ["\u308A\u3083", "rya", "ra", "yoon"],
+  ["\u308A\u3085", "ryu", "ra", "yoon"],
+  ["\u308A\u3087", "ryo", "ra", "yoon"],
+  ["\u304E\u3083", "gya", "ka", "yoon"],
+  ["\u304E\u3085", "gyu", "ka", "yoon"],
+  ["\u304E\u3087", "gyo", "ka", "yoon"],
+  ["\u3058\u3083", "ja", "sa", "yoon", ["ja", "zya"]],
+  ["\u3058\u3085", "ju", "sa", "yoon", ["ju", "zyu"]],
+  ["\u3058\u3087", "jo", "sa", "yoon", ["jo", "zyo"]],
+  ["\u3062\u3083", "ja", "ta", "yoon", ["ja", "jya", "dya"]],
+  ["\u3062\u3085", "ju", "ta", "yoon", ["ju", "jyu", "dyu"]],
+  ["\u3062\u3087", "jo", "ta", "yoon", ["jo", "jyo", "dyo"]],
+  ["\u3073\u3083", "bya", "ha", "yoon"],
+  ["\u3073\u3085", "byu", "ha", "yoon"],
+  ["\u3073\u3087", "byo", "ha", "yoon"],
+  ["\u3074\u3083", "pya", "ha", "yoon"],
+  ["\u3074\u3085", "pyu", "ha", "yoon"],
+  ["\u3074\u3087", "pyo", "ha", "yoon"]
 ];
 function withUniqueIds(entries) {
   const seen = /* @__PURE__ */ new Set();
@@ -179,7 +218,46 @@ var SPECS2 = [
   ["\u30DA", "pe", "ha", "handakuten"],
   ["\u30DD", "po", "ha", "handakuten"],
   // study-only — not a syllable, never quizzed
-  ["\u30FC", "ch\u014Donpu", null, "study-only"]
+  ["\u30FC", "ch\u014Donpu", null, "study-only"],
+  // yōon — 36 (12 rows × ya/yu/yo), mirroring the hiragana set. Row =
+  // the base gojuon row. ヂャ/ヂュ/ヂョ are valid but unused in modern
+  // Japanese; they read ja/ju/jo.
+  ["\u30AD\u30E3", "kya", "ka", "yoon"],
+  ["\u30AD\u30E5", "kyu", "ka", "yoon"],
+  ["\u30AD\u30E7", "kyo", "ka", "yoon"],
+  ["\u30B7\u30E3", "sha", "sa", "yoon", ["sha", "sya"]],
+  ["\u30B7\u30E5", "shu", "sa", "yoon", ["shu", "syu"]],
+  ["\u30B7\u30E7", "sho", "sa", "yoon", ["sho", "syo"]],
+  ["\u30C1\u30E3", "cha", "ta", "yoon", ["cha", "tya"]],
+  ["\u30C1\u30E5", "chu", "ta", "yoon", ["chu", "tyu"]],
+  ["\u30C1\u30E7", "cho", "ta", "yoon", ["cho", "tyo"]],
+  ["\u30CB\u30E3", "nya", "na", "yoon"],
+  ["\u30CB\u30E5", "nyu", "na", "yoon"],
+  ["\u30CB\u30E7", "nyo", "na", "yoon"],
+  ["\u30D2\u30E3", "hya", "ha", "yoon"],
+  ["\u30D2\u30E5", "hyu", "ha", "yoon"],
+  ["\u30D2\u30E7", "hyo", "ha", "yoon"],
+  ["\u30DF\u30E3", "mya", "ma", "yoon"],
+  ["\u30DF\u30E5", "myu", "ma", "yoon"],
+  ["\u30DF\u30E7", "myo", "ma", "yoon"],
+  ["\u30EA\u30E3", "rya", "ra", "yoon"],
+  ["\u30EA\u30E5", "ryu", "ra", "yoon"],
+  ["\u30EA\u30E7", "ryo", "ra", "yoon"],
+  ["\u30AE\u30E3", "gya", "ka", "yoon"],
+  ["\u30AE\u30E5", "gyu", "ka", "yoon"],
+  ["\u30AE\u30E7", "gyo", "ka", "yoon"],
+  ["\u30B8\u30E3", "ja", "sa", "yoon", ["ja", "zya"]],
+  ["\u30B8\u30E5", "ju", "sa", "yoon", ["ju", "zyu"]],
+  ["\u30B8\u30E7", "jo", "sa", "yoon", ["jo", "zyo"]],
+  ["\u30C2\u30E3", "ja", "ta", "yoon", ["ja", "jya", "dya"]],
+  ["\u30C2\u30E5", "ju", "ta", "yoon", ["ju", "jyu", "dyu"]],
+  ["\u30C2\u30E7", "jo", "ta", "yoon", ["jo", "jyo", "dyo"]],
+  ["\u30D3\u30E3", "bya", "ha", "yoon"],
+  ["\u30D3\u30E5", "byu", "ha", "yoon"],
+  ["\u30D3\u30E7", "byo", "ha", "yoon"],
+  ["\u30D4\u30E3", "pya", "ha", "yoon"],
+  ["\u30D4\u30E5", "pyu", "ha", "yoon"],
+  ["\u30D4\u30E7", "pyo", "ha", "yoon"]
 ];
 function withUniqueIds2(entries) {
   const seen = /* @__PURE__ */ new Set();
@@ -499,8 +577,8 @@ var DECKS = [
     id: "hiragana",
     name: "Hiragana",
     nativeName: "\u3072\u3089\u304C\u306A",
-    count: 71,
-    quizCount: 71,
+    count: 107,
+    quizCount: 107,
     colorToken: "--deck-hiragana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -510,8 +588,8 @@ var DECKS = [
     id: "katakana",
     name: "Katakana",
     nativeName: "\u30AB\u30BF\u30AB\u30CA",
-    count: 72,
-    quizCount: 71,
+    count: 108,
+    quizCount: 107,
     colorToken: "--deck-katakana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -560,7 +638,7 @@ function kanaQuestion(entry, pool, choiceCount, random = Math.random) {
   const sameRow = new Set(others.filter((c) => c.row === entry.row).map((c) => c.id));
   const sameType = new Set(others.filter((c) => c.type === entry.type).map((c) => c.id));
   const tier = (c) => sameRow.has(c.id) ? 0 : sameType.has(c.id) ? 1 : 2;
-  const distractors = shuffle(others, random).sort((a, b) => tier(a) - tier(b)).filter((c, index, arr) => arr.findIndex((x) => x.romaji === c.romaji) === index).slice(0, choiceCount - 1);
+  const distractors = shuffle(others, random).sort((a, b) => tier(a) - tier(b)).filter((c) => c.romaji !== entry.romaji).filter((c, index, arr) => arr.findIndex((x) => x.romaji === c.romaji) === index).slice(0, choiceCount - 1);
   const options = shuffle([entry.romaji, ...distractors.map((c) => c.romaji)], random);
   return {
     itemId: entry.id,
@@ -574,6 +652,9 @@ function kanaQuestion(entry, pool, choiceCount, random = Math.random) {
 }
 function kanjiAllReadings(entry) {
   return [...entry.onyomi, ...entry.kunyomi].map((reading) => reading.romaji);
+}
+function kanjiPrimaryReading(entry) {
+  return (entry.kunyomi[0] ?? entry.onyomi[0])?.romaji ?? "";
 }
 function uniqueOptions(correct, candidates, limit) {
   const seen = /* @__PURE__ */ new Set([correct]);
@@ -788,6 +869,32 @@ function buildQuestions(options) {
   });
 }
 
+// src/data/typer.ts
+function kanaTyperEntry(entry) {
+  return {
+    // id is keyed on the glyph, not entry.id: katakana オ and ヲ share
+    // romaji "o" and would collide on `kata-o` (answers are keyed by id).
+    id: `${entry.script}:${entry.kana}`,
+    glyph: entry.kana,
+    accepted: entry.accepted,
+    canonical: entry.romaji,
+    speak: entry.kana
+  };
+}
+function kanjiTyperEntry(entry) {
+  const accepted = [
+    ...new Set(kanjiAllReadings(entry).flatMap((reading) => romajiVariants(reading)))
+  ].filter((reading) => reading.length > 0);
+  return {
+    id: `kanji-${entry.character}`,
+    glyph: entry.character,
+    hint: entry.meaning,
+    accepted,
+    canonical: kanjiPrimaryReading(entry),
+    speak: entry.example.word
+  };
+}
+
 // src/game/mpQuestions.ts
 var MP_DECK_IDS = ["hiragana", "katakana", "kanji-n5", "vocab-opposites"];
 var MP_SPEEDRUN_COUNT = {
@@ -803,6 +910,141 @@ function resolveMpQuestionCount(deckId, requested) {
 }
 function isMpDeckId(value) {
   return typeof value === "string" && MP_DECK_IDS.includes(value);
+}
+var MP_PLAY_MODES = ["speedrun", "typeRomaji"];
+function isMpPlayMode(value) {
+  return typeof value === "string" && MP_PLAY_MODES.includes(value);
+}
+var MP_KANA_TYPES = ["basic", "dakuten", "handakuten", "yoon"];
+var MP_KANA_TYPE_LABELS = {
+  basic: "Basic kana",
+  dakuten: "Dakuten (\u309B)",
+  handakuten: "Handakuten (\u309C)",
+  yoon: "Y\u014Don (\u304D\u3083\u2026)"
+};
+function isMpKanaType(value) {
+  return typeof value === "string" && MP_KANA_TYPES.includes(value);
+}
+var MP_KANA_ROWS = [
+  "a",
+  "ka",
+  "sa",
+  "ta",
+  "na",
+  "ha",
+  "ma",
+  "ya",
+  "ra",
+  "wa",
+  "n"
+];
+var MP_KANA_ROW_LABELS = {
+  a: "Vowels (a)",
+  ka: "K row",
+  sa: "S row",
+  ta: "T row",
+  na: "N row",
+  ha: "H row",
+  ma: "M row",
+  ya: "Y row",
+  ra: "R row",
+  wa: "W row",
+  n: "N (\u3093)"
+};
+function isMpKanaRow(value) {
+  return typeof value === "string" && MP_KANA_ROWS.includes(value);
+}
+var MP_MODE_LABELS = {
+  speedrun: "Speedrun Quiz",
+  typeRomaji: "Type Romaji"
+};
+function mpModeLabel(mode) {
+  return isMpPlayMode(mode) ? MP_MODE_LABELS[mode] : MP_MODE_LABELS.speedrun;
+}
+function describeMpContent(deckId, content) {
+  if (!isMpDeckId(deckId)) return null;
+  const cfg = content ?? {};
+  if (deckId === "hiragana" || deckId === "katakana") {
+    const parts = [];
+    if (cfg.kanaTypes?.length) {
+      const all = MP_KANA_TYPES.every((t) => cfg.kanaTypes.includes(t));
+      if (!all) parts.push(cfg.kanaTypes.map((t) => MP_KANA_TYPE_LABELS[t]).join(" + "));
+    }
+    if (cfg.kanaRows?.length) {
+      parts.push(
+        `rows: ${cfg.kanaRows.map((r2) => MP_KANA_ROW_LABELS[r2] ?? r2).join(", ")}`
+      );
+    }
+    return parts.length > 0 ? parts.join(" \xB7 ") : null;
+  }
+  if (deckId === "kanji-n5" && cfg.kanjiIds?.length) {
+    const total = mpPoolSize(deckId, null);
+    if (cfg.kanjiIds.length >= total) return null;
+    return `${cfg.kanjiIds.length} kanji`;
+  }
+  return null;
+}
+var MAX_KANJI_SELECTION = 200;
+var KANJI_ID_SET = new Set(KANJI_N5.map((entry) => entry.character));
+function isMpKanjiId(value) {
+  return typeof value === "string" && KANJI_ID_SET.has(value);
+}
+function normalizeMpContent(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const r2 = raw;
+  const out = {};
+  if (Array.isArray(r2.kanaTypes)) {
+    const types = [...new Set(r2.kanaTypes.filter(isMpKanaType))];
+    if (types.length > 0) out.kanaTypes = types;
+  }
+  if (Array.isArray(r2.kanaRows)) {
+    const rows = [...new Set(r2.kanaRows.filter(isMpKanaRow))];
+    if (rows.length > 0) out.kanaRows = rows;
+  }
+  if (Array.isArray(r2.kanjiIds)) {
+    const ids = [...new Set(r2.kanjiIds.filter(isMpKanjiId))].slice(0, MAX_KANJI_SELECTION);
+    if (ids.length > 0) out.kanjiIds = ids;
+  }
+  return out;
+}
+function kanaEntriesFor(deckId) {
+  if (deckId === "hiragana") return HIRAGANA_ENTRIES;
+  if (deckId === "katakana") return KATAKANA_ENTRIES;
+  return [];
+}
+function isKanaDeck(deckId) {
+  return deckId === "hiragana" || deckId === "katakana";
+}
+function kanaPoolFiltered(deckId, content) {
+  const cfg = content ?? {};
+  const wantedTypes = cfg.kanaTypes?.length ? new Set(cfg.kanaTypes) : null;
+  const wantedRows = cfg.kanaRows?.length ? new Set(cfg.kanaRows) : null;
+  return kanaEntriesFor(deckId).filter(
+    (entry) => entry.quiz && (!wantedTypes || wantedTypes.has(entry.type)) && (!wantedRows || entry.row !== null && wantedRows.has(entry.row))
+  );
+}
+function mpPoolIds(deckId, content) {
+  const cfg = content ?? {};
+  if (isKanaDeck(deckId) && (cfg.kanaTypes || cfg.kanaRows)) {
+    return kanaPoolFiltered(deckId, content).map((entry) => entry.id);
+  }
+  if (deckId === "kanji-n5" && cfg.kanjiIds && cfg.kanjiIds.length > 0) {
+    const wanted = new Set(cfg.kanjiIds.filter(isMpKanjiId));
+    if (wanted.size === 0) return null;
+    return KANJI_N5.filter((entry) => wanted.has(entry.character)).map((entry) => entry.character);
+  }
+  return null;
+}
+function mpPoolSize(deckId, content) {
+  const ids = mpPoolIds(deckId, content);
+  if (ids) return ids.length;
+  if (isKanaDeck(deckId)) return kanaEntriesFor(deckId).filter((e) => e.quiz).length;
+  if (deckId === "kanji-n5") return KANJI_N5.length;
+  if (deckId === "vocab-opposites") return VOCAB_OPPOSITES.length;
+  return 0;
+}
+function mpDeckSupportsTypeRomaji(deckId) {
+  return deckId === "hiragana" || deckId === "katakana" || deckId === "kanji-n5";
 }
 function hashSeed(seed) {
   let h = 2166136261 >>> 0;
@@ -822,14 +1064,15 @@ function mulberry32(seed) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-function buildMpQuestions(deckId, seed, questionCount) {
+function buildMpQuestions(deckId, seed, questionCount, content) {
   const rng = mulberry32(hashSeed(seed));
+  const poolIds = mpPoolIds(deckId, content);
   const questions = buildQuestions({
     deckId,
     mode: "speedrun",
     challenge: null,
     includeDakuten: true,
-    poolIds: null,
+    poolIds,
     questionKind: null,
     choiceCount: 4,
     masteryLevels: null,
@@ -838,6 +1081,51 @@ function buildMpQuestions(deckId, seed, questionCount) {
   });
   const count = resolveMpQuestionCount(deckId, questionCount);
   return questions.slice(0, count);
+}
+function resolveMpEffectiveCount(deckId, content, requested) {
+  const pool = mpPoolSize(deckId, content);
+  if (pool <= 0) return 0;
+  return Math.min(resolveMpQuestionCount(deckId, requested), pool);
+}
+function kanaTyperEntries(deckId, content) {
+  return kanaPoolFiltered(deckId, content).map(kanaTyperEntry).filter((entry) => entry.accepted.length > 0);
+}
+function kanjiTyperEntries(content) {
+  const cfg = content ?? {};
+  const wanted = cfg.kanjiIds?.length ? new Set(cfg.kanjiIds.filter(isMpKanjiId)) : null;
+  return KANJI_N5.filter((entry) => !wanted || wanted.has(entry.character)).map(kanjiTyperEntry).filter((entry) => entry.accepted.length > 0);
+}
+function mpTypeRomajiPoolSize(deckId, content) {
+  if (deckId === "kanji-n5") return kanjiTyperEntries(content).length;
+  if (isKanaDeck(deckId)) return kanaTyperEntries(deckId, content).length;
+  return 0;
+}
+function mpNativeItemId(deckId, entry) {
+  if (deckId === "kanji-n5") return entry.glyph;
+  const match = kanaEntriesFor(deckId).find((e) => e.kana === entry.glyph);
+  return match?.id ?? entry.id;
+}
+function mpTypePrompt(deckId) {
+  return deckId === "kanji-n5" ? "Type one valid reading" : "Type the romaji";
+}
+function buildMpTypeQuestions(deckId, seed, questionCount, content) {
+  const rng = mulberry32(hashSeed(seed));
+  const entries = deckId === "kanji-n5" ? kanjiTyperEntries(content) : isKanaDeck(deckId) ? kanaTyperEntries(deckId, content) : [];
+  const count = Math.min(questionCount ?? entries.length, entries.length);
+  const typePrompt = mpTypePrompt(deckId);
+  return shuffle(entries, rng).slice(0, count).map((entry) => ({
+    itemId: mpNativeItemId(deckId, entry),
+    prompt: entry.glyph,
+    ...entry.hint ? { promptHint: entry.hint } : {},
+    ...entry.speak ? { speak: entry.speak } : {},
+    options: [],
+    answerIndex: -1,
+    answerLabel: entry.canonical,
+    itemLabel: entry.glyph,
+    typePrompt,
+    freeTextAccepted: entry.accepted,
+    freeTextCanonical: entry.canonical
+  }));
 }
 function toMpPublicQuestion(q) {
   const out = {
@@ -851,6 +1139,7 @@ function toMpPublicQuestion(q) {
   if (q.kind !== void 0) out.kind = q.kind;
   if (q.listen !== void 0) out.listen = q.listen;
   if (q.originDeckId !== void 0) out.originDeckId = q.originDeckId;
+  if (q.typePrompt !== void 0) out.typePrompt = q.typePrompt;
   return out;
 }
 function normalizeMpQuestions(raw) {
@@ -876,6 +1165,7 @@ function normalizeMpQuestions(raw) {
     if (typeof r2.originDeckId === "string" && isMpDeckId(r2.originDeckId)) {
       q.originDeckId = r2.originDeckId;
     }
+    if (typeof r2.typePrompt === "string") q.typePrompt = r2.typePrompt;
     out.push(q);
   }
   return out;
@@ -884,18 +1174,48 @@ function resolveMatchQuestions(match) {
   if (Array.isArray(match.questions) && match.questions.length > 0) {
     return match.questions;
   }
+  if (!match.seed) return [];
   const deckId = isMpDeckId(match.settings.deckId) ? match.settings.deckId : "hiragana";
-  return buildMpQuestions(deckId, match.seed, match.questionCount).map(toMpPublicQuestion);
+  if (match.settings.mode === "typeRomaji" && mpDeckSupportsTypeRomaji(deckId)) {
+    return buildMpTypeQuestions(
+      deckId,
+      match.seed,
+      match.questionCount,
+      match.settings.content
+    ).map(toMpPublicQuestion);
+  }
+  return buildMpQuestions(deckId, match.seed, match.questionCount, match.settings.content).map(
+    toMpPublicQuestion
+  );
 }
 export {
   MP_DECK_IDS,
+  MP_KANA_ROWS,
+  MP_KANA_ROW_LABELS,
+  MP_KANA_TYPES,
+  MP_KANA_TYPE_LABELS,
+  MP_MODE_LABELS,
+  MP_PLAY_MODES,
   MP_SPEEDRUN_COUNT,
   buildMpQuestions,
+  buildMpTypeQuestions,
+  describeMpContent,
   hashSeed,
   isMpDeckId,
+  isMpKanaRow,
+  isMpKanaType,
+  isMpKanjiId,
+  isMpPlayMode,
+  mpDeckSupportsTypeRomaji,
+  mpModeLabel,
+  mpPoolIds,
+  mpPoolSize,
+  mpTypeRomajiPoolSize,
   mulberry32,
+  normalizeMpContent,
   normalizeMpQuestions,
   resolveMatchQuestions,
+  resolveMpEffectiveCount,
   resolveMpQuestionCount,
   toMpPublicQuestion
 };

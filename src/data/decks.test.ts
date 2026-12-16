@@ -64,11 +64,34 @@ describe("getDeckEntries script purity", () => {
     }
   });
 
-  it("dakuten toggle selects 46 basic vs 71 quiz kana entries", () => {
+  it("dakuten toggle selects 46 basic vs 107 quiz kana entries", () => {
+    // 46 basic + 20 dakuten + 5 handakuten + 36 yōon per script
     expect(getDeckEntries("hiragana", false)).toHaveLength(46);
-    expect(getDeckEntries("hiragana", true)).toHaveLength(71);
+    expect(getDeckEntries("hiragana", true)).toHaveLength(107);
     expect(getDeckEntries("katakana", false)).toHaveLength(46);
-    expect(getDeckEntries("katakana", true)).toHaveLength(71);
+    expect(getDeckEntries("katakana", true)).toHaveLength(107);
+  });
+
+  it("yōon entries: 36 per script with canonical readings and variants", () => {
+    for (const entries of [HIRAGANA_ENTRIES, KATAKANA_ENTRIES]) {
+      const yoon = entries.filter((e) => e.type === "yoon");
+      expect(yoon).toHaveLength(36);
+      for (const entry of yoon) {
+        expect(entry.quiz).toBe(true);
+        expect(entry.accepted.length).toBeGreaterThan(0);
+        expect(entry.accepted).toContain(entry.romaji);
+        expect(entry.row).not.toBeNull();
+      }
+    }
+    const kya = HIRAGANA_ENTRIES.find((e) => e.kana === "きゃ");
+    expect(kya?.romaji).toBe("kya");
+    expect(kya?.accepted).toContain("kya");
+    const shu = HIRAGANA_ENTRIES.find((e) => e.kana === "しゅ");
+    expect(shu?.accepted).toEqual(expect.arrayContaining(["shu", "syu"]));
+    // ぢゃ-row reads ja/ju/jo with jya/dya variants
+    const dya = HIRAGANA_ENTRIES.find((e) => e.kana === "ぢゃ");
+    expect(dya?.romaji).toBe("ja");
+    expect(dya?.accepted).toEqual(expect.arrayContaining(["ja", "jya", "dya"]));
   });
 });
 
@@ -98,8 +121,8 @@ describe("buildTyperPool", () => {
 
   it("respects the dakuten toggle for kana decks", () => {
     expect(buildTyperPool("hiragana", false)).toHaveLength(46);
-    expect(buildTyperPool("hiragana", true)).toHaveLength(71);
+    expect(buildTyperPool("hiragana", true)).toHaveLength(107);
     expect(buildTyperPool("katakana", false)).toHaveLength(46);
-    expect(buildTyperPool("katakana", true)).toHaveLength(71);
+    expect(buildTyperPool("katakana", true)).toHaveLength(107);
   });
 });

@@ -292,8 +292,15 @@ export function MpMistakesScreen({
                       <span className="missed__answer">
                         {deck?.name ?? m.deckId}
                         {m.kind ? ` · ${m.kind}` : ""} · missed {m.missCount}×
-                        {m.chosenLabel ? ` · you: ${m.chosenLabel}` : ""}
+                        {m.chosenText
+                          ? ` · you: ${m.chosenText}`
+                          : m.chosenLabel
+                            ? ` · you: ${m.chosenLabel}`
+                            : ""}
                         {m.answerLabel ? ` · answer: ${m.answerLabel}` : ""}
+                        {m.typeAccepted && m.typeAccepted.length > 1
+                          ? ` · ${m.typeAccepted.length} readings accepted`
+                          : ""}
                         {` · ${m.roomName} · ${formatDateTime(Date.parse(m.lastMissedAt))}`}
                       </span>
                     </span>

@@ -1,8 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   isMpDeckId,
+  isMpPlayMode,
+  normalizeMpContent,
   normalizeMpQuestions,
+  type MpContentConfig,
   type MpDeckId,
+  type MpPlayMode,
   type MpPublicQuestion,
 } from "./mpQuestions";
 
@@ -13,8 +17,10 @@ import {
  */
 
 export interface MpRoomSettings {
-  mode: "speedrun";
+  mode: MpPlayMode;
   deckId: MpDeckId;
+  /** kana/kanji sub-selection; absent = full deck pool */
+  content?: MpContentConfig;
   questionCount: number;
   maxPlayers: number;
   /** opt-in: host can only start once every active member is ready */
@@ -81,6 +87,10 @@ export interface MpReviewQuestion {
   options: string[];
   answerIndex: number | null;
   answerLabel: string | null;
+  /** typed questions only: every accepted romaji reading (post-match reveal) */
+  acceptedAnswers?: string[] | null;
+  /** typed questions only: the "type the romaji" instruction shown in play */
+  typePrompt?: string | null;
   picks: MpReviewPick[];
 }
 
@@ -117,6 +127,7 @@ export interface MpRoomPreview {
   playerCount: number;
   maxPlayers: number;
   deckId: string | null;
+  mode?: string;
   joinable: boolean;
 }
 
@@ -145,6 +156,8 @@ export interface MpHistoryEntry {
   endedAt: string | null;
   questionCount: number;
   deckId: string | null;
+  mode?: MpPlayMode | null;
+  content?: MpContentConfig | null;
   playerCount: number;
   me: MpHistoryMe | null;
 }
@@ -163,6 +176,8 @@ export interface MpRoomArchiveMatch {
   endedAt: string | null;
   questionCount: number;
   deckId: string | null;
+  mode?: MpPlayMode | null;
+  content?: MpContentConfig | null;
   playerCount: number;
   me: MpHistoryMe | null;
   standings: MpMatchPlayer[];
@@ -229,21 +244,29 @@ export async function mpApi<T = unknown>(
 
 /* ------------------------------ normalization ---------------------------- */
 
+/** Normalize a raw settings JSONB object into MpRoomSettings. Absent/invalid
+ *  mode defaults to "speedrun"; content is sanitized to known ids/types. */
+export function normalizeMpSettings(raw: unknown): MpRoomSettings {
+  const settings = (raw ?? {}) as Record<string, unknown>;
+  const content = normalizeMpContent(settings.content);
+  return {
+    mode: isMpPlayMode(settings.mode) ? settings.mode : "speedrun",
+    deckId: isMpDeckId(settings.deckId) ? settings.deckId : "hiragana",
+    ...(Object.keys(content).length > 0 ? { content } : {}),
+    questionCount: Number(settings.questionCount) || 20,
+    maxPlayers: Number(settings.maxPlayers) || 4,
+    requireReady: settings.requireReady === true,
+  };
+}
+
 /** Normalize snake_case API rows into the camelCase shapes the UI uses. */
 export function normalizeRoom(raw: Record<string, unknown>): MpRoom {
-  const settings = (raw.settings ?? {}) as Record<string, unknown>;
   return {
     id: String(raw.id),
     code: String(raw.code),
     name: String(raw.name),
     status: raw.status as MpRoom["status"],
-    settings: {
-      mode: "speedrun",
-      deckId: isMpDeckId(settings.deckId) ? settings.deckId : "hiragana",
-      questionCount: Number(settings.questionCount) || 20,
-      maxPlayers: Number(settings.maxPlayers) || 4,
-      requireReady: settings.requireReady === true,
-    },
+    settings: normalizeMpSettings(raw.settings),
     hasPasscode: raw.hasPasscode === true,
     hostUserId: String(raw.hostUserId),
     seed: (raw.seed as string | null) ?? null,
@@ -284,7 +307,6 @@ export function normalizeMatchPlayer(raw: Record<string, unknown>): MpMatchPlaye
 }
 
 export function normalizeMatch(raw: Record<string, unknown>): MpMatchInfo {
-  const settings = (raw.settings ?? {}) as Record<string, unknown>;
   return {
     id: String(raw.id),
     status: String(raw.status),
@@ -292,13 +314,7 @@ export function normalizeMatch(raw: Record<string, unknown>): MpMatchInfo {
     questionCount: Number(raw.questionCount) || 20,
     startedAt: String(raw.startedAt),
     endedAt: (raw.endedAt as string | null) ?? null,
-    settings: {
-      mode: "speedrun",
-      deckId: isMpDeckId(settings.deckId) ? settings.deckId : "hiragana",
-      questionCount: Number(settings.questionCount) || 20,
-      maxPlayers: Number(settings.maxPlayers) || 4,
-      requireReady: settings.requireReady === true,
-    },
+    settings: normalizeMpSettings(raw.settings),
     questions: normalizeMpQuestions(raw.questions) ?? null,
     review: Array.isArray(raw.review) ? (raw.review as MpReviewQuestion[]) : null,
     standings: Array.isArray(raw.standings)
@@ -334,6 +350,9 @@ export function normalizeHistoryEntry(raw: Record<string, unknown>): MpHistoryEn
     endedAt: (raw.endedAt as string | null) ?? null,
     questionCount: Number(raw.questionCount) || 0,
     deckId: (raw.deckId as string | null) ?? null,
+    mode: isMpPlayMode(raw.mode) ? raw.mode : null,
+    content:
+      raw.content && typeof raw.content === "object" ? normalizeMpContent(raw.content) : null,
     playerCount: Number(raw.playerCount) || 0,
     me: normalizeHistoryMe(raw.me),
   };
@@ -351,7 +370,6 @@ export function normalizeMyMatches(raw: Record<string, unknown>): MpMyMatchesRes
 export function normalizeRoomArchive(raw: Record<string, unknown>): MpRoomArchive {
   const room = (raw.room ?? {}) as Record<string, unknown>;
   const stats = (raw.stats ?? {}) as Record<string, unknown>;
-  const settings = (room.settings ?? {}) as Record<string, unknown>;
   return {
     room: {
       id: String(room.id),
@@ -359,13 +377,7 @@ export function normalizeRoomArchive(raw: Record<string, unknown>): MpRoomArchiv
       code: String(room.code ?? ""),
       status: String(room.status ?? ""),
       createdAt: String(room.createdAt ?? ""),
-      settings: {
-        mode: "speedrun",
-        deckId: isMpDeckId(settings.deckId) ? settings.deckId : "hiragana",
-        questionCount: Number(settings.questionCount) || 20,
-        maxPlayers: Number(settings.maxPlayers) || 4,
-        requireReady: settings.requireReady === true,
-      },
+      settings: normalizeMpSettings(room.settings),
     },
     stats: {
       totalMatches: Number(stats.totalMatches) || 0,
@@ -381,6 +393,9 @@ export function normalizeRoomArchive(raw: Record<string, unknown>): MpRoomArchiv
           endedAt: (m.endedAt as string | null) ?? null,
           questionCount: Number(m.questionCount) || 0,
           deckId: (m.deckId as string | null) ?? null,
+          mode: isMpPlayMode(m.mode) ? m.mode : null,
+          content:
+            m.content && typeof m.content === "object" ? normalizeMpContent(m.content) : null,
           playerCount: Number(m.playerCount) || 0,
           me: normalizeHistoryMe(m.me),
           standings: Array.isArray(m.standings)
@@ -460,10 +475,19 @@ export interface MpMistakeItem {
   prompt: string;
   promptHint: string | null;
   speak: string | null;
+  /** typed (Type Romaji) questions: instruction + accepted romaji set.
+   *  When typeAccepted is non-empty the item practices as a typed question
+   *  (answerIndex is -1 and options is empty). */
+  typePrompt?: string | null;
+  typeAccepted?: string[] | null;
+  typeCanonical?: string | null;
   options: string[];
+  /** canonical option index; -1 for typed questions */
   answerIndex: number;
   answerLabel: string | null;
   chosenLabel: string | null;
+  /** typed questions: the player's most recent submitted text */
+  chosenText?: string | null;
   missCount: number;
   lastMissedAt: string;
   lastMatchId: string;
@@ -533,30 +557,48 @@ export function normalizeMyStats(raw: Record<string, unknown>): MpMyStatsRespons
 }
 
 export function normalizeMyMistakes(raw: Record<string, unknown>): MpMyMistakesResponse {
+  const strList = (v: unknown): string[] | null =>
+    Array.isArray(v) && v.every((x) => typeof x === "string") && v.length > 0
+      ? (v as string[])
+      : null;
   return {
     mistakes: Array.isArray(raw.mistakes)
       ? (raw.mistakes as Record<string, unknown>[])
           .filter((m) => m && typeof m === "object" && Array.isArray(m.options))
-          .map((m) => ({
-            key: String(m.key ?? ""),
-            deckId: String(m.deckId ?? ""),
-            itemId: String(m.itemId ?? ""),
-            itemLabel: String(m.itemLabel ?? m.itemId ?? ""),
-            kind: (m.kind as string | null) ?? null,
-            prompt: String(m.prompt ?? ""),
-            promptHint: (m.promptHint as string | null) ?? null,
-            speak: (m.speak as string | null) ?? null,
-            options: (m.options as unknown[]).map(String),
-            answerIndex: numOr(m.answerIndex, -1),
-            answerLabel: (m.answerLabel as string | null) ?? null,
-            chosenLabel: (m.chosenLabel as string | null) ?? null,
-            missCount: numOr(m.missCount, 1),
-            lastMissedAt: String(m.lastMissedAt ?? ""),
-            lastMatchId: String(m.lastMatchId ?? ""),
-            roomName: String(m.roomName ?? "Room"),
-            roomCode: String(m.roomCode ?? ""),
-          }))
-          .filter((m) => m.answerIndex >= 0 && m.options.length > m.answerIndex)
+          .map((m) => {
+            const options = (m.options as unknown[]).map(String);
+            const answerIndex = numOr(m.answerIndex, -1);
+            const typeAccepted = strList(m.typeAccepted);
+            // practiceable = valid MC answer OR a typed question with a
+            // non-empty accepted set; anything else is dropped
+            const practiceable =
+              (answerIndex >= 0 && options.length > answerIndex) || typeAccepted !== null;
+            return {
+              key: String(m.key ?? ""),
+              deckId: String(m.deckId ?? ""),
+              itemId: String(m.itemId ?? ""),
+              itemLabel: String(m.itemLabel ?? m.itemId ?? ""),
+              kind: (m.kind as string | null) ?? null,
+              prompt: String(m.prompt ?? ""),
+              promptHint: (m.promptHint as string | null) ?? null,
+              speak: (m.speak as string | null) ?? null,
+              typePrompt: (m.typePrompt as string | null) ?? null,
+              typeAccepted,
+              typeCanonical: (m.typeCanonical as string | null) ?? null,
+              options,
+              answerIndex,
+              answerLabel: (m.answerLabel as string | null) ?? null,
+              chosenLabel: (m.chosenLabel as string | null) ?? null,
+              chosenText: (m.chosenText as string | null) ?? null,
+              missCount: numOr(m.missCount, 1),
+              lastMissedAt: String(m.lastMissedAt ?? ""),
+              lastMatchId: String(m.lastMatchId ?? ""),
+              roomName: String(m.roomName ?? "Room"),
+              roomCode: String(m.roomCode ?? ""),
+              practiceable,
+            };
+          })
+          .filter((m) => m.practiceable)
       : [],
     total: numOr(raw.total),
   };
