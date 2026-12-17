@@ -69,6 +69,7 @@ const ACTIONS = new Set([
   "start_match",
   "submit_answer",
   "finish_match",
+  "surrender_match",
   "end_match",
   "match_state",
   "rematch",
@@ -613,13 +614,43 @@ async function finalizeMatch(db: SupabaseClient, matchId: string, callerToken?: 
     .maybeSingle();
   if (!match || match.status !== "in_progress") return;
 
+  const endedAt = new Date().toISOString();
+
+  // pass 1: atomically forfeit every still-active row. Set-based so a row
+  // that finished or surrendered concurrently keeps its committed terminal
+  // status — a stale per-row read can never resurrect or mislabel it. Row
+  // locks serialize this against the FOR UPDATE-guarded answer/surrender RPCs.
+  await db
+    .from("multiplayer_match_players")
+    .update({ status: "forfeited" })
+    .eq("match_id", matchId)
+    .eq("status", "active");
+
+  // pass 2: fresh read — after pass 1 no 'active' rows remain and all
+  // statuses are terminal/stable, so this snapshot cannot go stale.
   const { data: players } = await db
     .from("multiplayer_match_players")
     .select("*")
     .eq("match_id", matchId);
-  const endedAt = new Date().toISOString();
 
-  // rank: score desc, earlier finish, then name
+  // v2 ranking: official placements go to finishers only (status='finished',
+  // i.e. answered every question). Surrendered/forfeited players keep
+  // rank=null — they appear in results as Did Not Finish, never as winners
+  // or podium finishers. Tie-break unchanged: score desc, earlier finish,
+  // then name.
+  const finishers = [...(players ?? [])]
+    .filter((p) => p.status === "finished")
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const fa = a.finished_at ? new Date(a.finished_at).getTime() : Number.MAX_SAFE_INTEGER;
+      const fb = b.finished_at ? new Date(b.finished_at).getTime() : Number.MAX_SAFE_INTEGER;
+      if (fa !== fb) return fa - fb;
+      return a.display_name.localeCompare(b.display_name);
+    });
+  const rankById = new Map(finishers.map((p, i) => [String(p.id), i + 1]));
+
+  // broadcast/readback ordering stays score-based so live standings keep
+  // their familiar shape; rank is now null for non-finishers.
   const sorted = [...(players ?? [])].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     const fa = a.finished_at ? new Date(a.finished_at).getTime() : Number.MAX_SAFE_INTEGER;
@@ -628,21 +659,22 @@ async function finalizeMatch(db: SupabaseClient, matchId: string, callerToken?: 
     return a.display_name.localeCompare(b.display_name);
   });
 
-  for (let i = 0; i < sorted.length; i++) {
-    const p = sorted[i];
+  for (const p of players ?? []) {
+    const rank = rankById.get(String(p.id)) ?? null;
     const duration = p.finished_at
       ? Math.max(0, new Date(p.finished_at).getTime() - new Date(match.started_at).getTime())
       : null;
     await db
       .from("multiplayer_match_players")
       .update({
-        rank: i + 1,
+        rank,
         status: p.status === "active" ? "forfeited" : p.status,
         duration_ms: duration ?? p.duration_ms,
       })
       .eq("id", p.id);
 
-    // write solo-style history row for non-anonymous players
+    // write solo-style history row for non-anonymous players — DNF players
+    // keep their row (learning history) but with rank=null.
     if (p.status !== "forfeited" || p.answered_count > 0) {
       const { data: authUser } = await db.auth.admin.getUserById(p.user_id);
       const anonymous = authUser?.user?.is_anonymous === true;
@@ -661,14 +693,14 @@ async function finalizeMatch(db: SupabaseClient, matchId: string, callerToken?: 
               roomId: match.room_id,
               matchId: match.id,
               seed: match.seed,
-              rank: i + 1,
+              rank,
             },
-            result: { kind: "multiplayer", rank: i + 1, matchId: match.id },
+            result: { kind: "multiplayer", rank, matchId: match.id },
             score: p.score,
             answered_count: p.answered_count,
             correct_count: p.correct_count,
             questions_total: match.question_count,
-            duration_ms: duration,
+            duration_ms: duration ?? p.duration_ms,
             started_at: match.started_at,
             ended_at: endedAt,
           },
@@ -1093,6 +1125,7 @@ async function matchInfoFor(db: SupabaseClient, room: RoomRow, roomPlayerId: str
   return {
     id: match.id,
     status: match.status,
+    matchIndex: match.match_index ?? null,
     seed: match.questions ? null : match.seed,
     questionCount: match.question_count,
     startedAt: match.started_at,
@@ -1891,16 +1924,22 @@ async function handleFinishMatch(
     return json({ ok: true, completed: true });
   }
 
+  // members can't "finish early" — an voluntary early exit is a surrender:
+  // terminal for the match, score preserved, no official rank. (Before v2
+  // this path recorded 'finished', which wrongly awarded a placement.)
   if (mp.status === "active") {
+    const nowIso = new Date().toISOString();
     await db
       .from("multiplayer_match_players")
       .update({
-        status: "finished",
-        finished_at: new Date().toISOString(),
+        status: "surrendered",
+        surrendered_at: nowIso,
         duration_ms: Math.max(0, Date.now() - new Date(match.started_at).getTime()),
       })
-      .eq("id", mp.id);
-    await db.from("multiplayer_room_players").update({ status: "finished" }).eq("id", member.id);
+      .eq("id", mp.id)
+      .eq("status", "active");
+    // room membership is unchanged — only refresh presence
+    await db.from("multiplayer_room_players").update({ last_seen_at: nowIso }).eq("id", member.id);
     const { data: all } = await db
       .from("multiplayer_match_players")
       .select("status")
@@ -1909,6 +1948,73 @@ async function handleFinishMatch(
       await finalizeMatch(db, matchId, caller.token);
   }
   return json({ ok: true });
+}
+
+/** Voluntary match surrender — thin wrapper over the surrender_mp_match RPC
+ *  (same atomicity/invariant pattern as submit_answer). The RPC performs the
+ *  terminal transition; here we finalize the match if nobody remains active
+ *  and broadcast fresh standings. */
+async function handleSurrenderMatch(
+  db: SupabaseClient,
+  caller: Caller,
+  body: Record<string, unknown>,
+) {
+  const matchId = String(body.matchId ?? "");
+  if (!isUuid(matchId)) return err("invalid_match", "Invalid match id");
+
+  const { data, error } = await db.rpc("surrender_mp_match", {
+    p_match_id: matchId,
+    p_user_id: caller.userId,
+  });
+  if (error) {
+    // function missing → migration not yet applied
+    if (error.code === "PGRST202" || /could not find the function/i.test(error.message)) {
+      return err("unavailable", "Surrender is not available yet", 503);
+    }
+    return err("db_error", "Could not surrender", 500);
+  }
+
+  const r = (Array.isArray(data) ? data[0] : data) as {
+    ok?: boolean;
+    error?: string;
+    http?: number;
+    player?: unknown;
+    pending_active?: number;
+    room_id?: string;
+    match_id?: string;
+    standings?: unknown;
+  } | null;
+  if (!r) return err("db_error", "Could not surrender", 500);
+  if (r.error) {
+    const status = r.http && r.http >= 400 && r.http < 600 ? r.http : 400;
+    return err(
+      r.error,
+      r.error === "not_active" ? "Your match entry is closed" : "Surrender rejected",
+      status,
+    );
+  }
+
+  // last active player terminal → finalize once (finalizeMatch is idempotent
+  // on match status, so racing finalizes are safe)
+  if ((r.pending_active ?? 1) === 0 && r.match_id) {
+    await finalizeMatch(db, r.match_id, caller.token);
+  }
+
+  if (r.room_id) {
+    scheduleBroadcast(
+      r.room_id,
+      "standings",
+      { standings: r.standings ?? [], matchId, t: new Date().toISOString() },
+      caller.token,
+    );
+  }
+
+  return json({
+    ok: true,
+    surrendered: true,
+    player: r.player ?? null,
+    standings: r.standings ?? [],
+  });
 }
 
 /** "Play again": resets a completed room to the lobby so the same roster can
@@ -2636,6 +2742,8 @@ Deno.serve(async (req) => {
         return await handleSubmitAnswer(db, caller, body);
       case "finish_match":
         return await handleFinishMatch(db, caller, body);
+      case "surrender_match":
+        return await handleSurrenderMatch(db, caller, body);
       case "match_state":
         return await handleMatchState(db, caller, body);
       case "rematch":

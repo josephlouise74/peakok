@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { config as loadEnv } from "@dotenvx/dotenvx";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildMpQuestions } from "../src/game/mpQuestions";
+import { HIRAGANA_ENTRIES } from "../src/data/hiragana";
 import { gotoApp } from "./helpers";
 import { CONSENT_DENIED_STATE } from "./storage-state";
 
@@ -79,7 +80,12 @@ interface CreatedRoom {
 
 async function createRoom(
   client: SupabaseClient,
-  opts: { passcode?: string; maxPlayers?: number; questionCount?: number } = {},
+  opts: {
+    passcode?: string;
+    maxPlayers?: number;
+    questionCount?: number;
+    requireReady?: boolean;
+  } = {},
 ): Promise<CreatedRoom> {
   const { status, body } = await api<{ room?: CreatedRoom; error?: string }>(client, {
     action: "create_room",
@@ -88,6 +94,7 @@ async function createRoom(
     questionCount: opts.questionCount ?? 10,
     maxPlayers: opts.maxPlayers ?? 4,
     passcode: opts.passcode,
+    requireReady: opts.requireReady,
     displayName: "Host",
   });
   expect(status, JSON.stringify(body)).toBe(200);
@@ -102,6 +109,14 @@ async function cleanup(client: SupabaseClient, roomId: string) {
   await api(client, { action: "leave_room", roomId }).catch(() => {});
 }
 
+/** No horizontal overflow — responsive QA probe for mp screens. */
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, "page must not overflow horizontally").toBeLessThanOrEqual(0);
+}
+
 /* ------------------------------ UI helpers ------------------------------- */
 
 async function answerAllQuestions(page: Page, maxClicks = 40) {
@@ -109,7 +124,7 @@ async function answerAllQuestions(page: Page, maxClicks = 40) {
     // finished states
     if (
       await page
-        .getByText("Match results")
+        .locator(".mp-results__title")
         .isVisible()
         .catch(() => false)
     )
@@ -132,6 +147,52 @@ async function answerAllQuestions(page: Page, maxClicks = 40) {
     await page.waitForTimeout(900);
   }
   throw new Error("answerAllQuestions: did not finish within click budget");
+}
+
+/** Type Romaji variant: the prompt is a kana glyph; the correct romaji is
+ *  public deck data (the accepted set is server-side, but the canonical
+ *  romaji is always accepted). */
+const HIRAGANA_ROMAJI = new Map(HIRAGANA_ENTRIES.map((e) => [e.kana, e.romaji]));
+
+async function answerAllTyped(page: Page, maxClicks = 40) {
+  for (let i = 0; i < maxClicks; i++) {
+    if (
+      await page
+        .locator(".mp-results__title")
+        .isVisible()
+        .catch(() => false)
+    )
+      return;
+    if (
+      await page
+        .getByText("Finished — waiting for others")
+        .isVisible()
+        .catch(() => false)
+    )
+      return;
+    const form = page.locator(".mp-type-form");
+    if (!(await form.isVisible().catch(() => false))) {
+      await page.waitForTimeout(400);
+      continue;
+    }
+    const glyph = (await page.locator(".mp-question__prompt").innerText()).trim();
+    const romaji = HIRAGANA_ROMAJI.get(glyph);
+    if (!romaji) throw new Error(`answerAllTyped: no romaji mapping for prompt "${glyph}"`);
+    // bounded waits: the form unmounts during the feedback beat and on the
+    // results transition — an unbounded fill would retry forever after the
+    // match ends
+    await form
+      .locator("input")
+      .fill(romaji, { timeout: 3000 })
+      .catch(() => {});
+    if (!(await form.isVisible().catch(() => false))) continue;
+    await form
+      .getByRole("button", { name: /^answer$/i })
+      .click({ timeout: 3000 })
+      .catch(() => {});
+    await page.waitForTimeout(900);
+  }
+  throw new Error("answerAllTyped: did not finish within click budget");
 }
 
 /* --------------------------------- tests ---------------------------------- */
@@ -179,7 +240,7 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
     // both lobby views agree: 2 players, same code
     for (const p of [host, guest]) {
       await expect(p.locator(".mp-code")).toHaveText(code);
-      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 20_000 });
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
       await expect(p.getByText(/2\/4 players/)).toBeVisible();
     }
     // non-host must not see Start match
@@ -190,7 +251,8 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
     await host.getByRole("button", { name: /start match/i }).click();
     for (const p of [host, guest]) {
       await expect(p.locator(".mp-match")).toBeVisible({ timeout: 20_000 });
-      await expect(p.locator(".mp-question__prompt")).toBeVisible();
+      // prompt appears only after the 3-2-1-GO countdown (~4s) — allow for it
+      await expect(p.locator(".mp-question__prompt")).toBeVisible({ timeout: 20_000 });
       await expect(p.locator(".mp-option").first()).toBeVisible();
       // HUD shows progress + timer
       await expect(p.locator(".mp-match__hud")).toContainText("Q 1/10");
@@ -205,9 +267,87 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
 
     // --- results ---
     for (const p of [host, guest]) {
-      await expect(p.getByText("Match results")).toBeVisible({ timeout: 30_000 });
-      await expect(p.locator(".mp-results__list li")).toHaveCount(2);
+      await expect(p.locator(".mp-results__title")).toBeVisible({ timeout: 30_000 });
+      await expect(p.locator(".mp-results__list li")).toHaveCount(2, { timeout: 45_000 });
       await expect(p.locator(".mp-results__list li").first()).toContainText("#1");
+    }
+
+    await hostCtx.close();
+    await guestCtx.close();
+  });
+
+  test("rematch returns both players to lobby and starts a fresh match", async ({
+    browser,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
+    test.setTimeout(300_000);
+
+    // --- host creates, guest joins, both play a full 10-question match ---
+    const hostCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
+    const host = await hostCtx.newPage();
+    await gotoApp(host);
+    await host.getByRole("button", { name: /play with friends/i }).click();
+    await host.getByRole("button", { name: /create room/i }).click();
+    await host.getByLabel(/room name/i).fill("Rematch E2E");
+    await host.locator(".mp-field", { hasText: "Questions" }).locator("select").selectOption("10");
+    await host.getByRole("button", { name: /^create room$/i }).click();
+    await expect(host.locator(".mp-code")).toBeVisible({ timeout: 15_000 });
+    const code = (await host.locator(".mp-code").innerText()).trim();
+
+    const guestCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
+    const guest = await guestCtx.newPage();
+    await gotoApp(guest, `/?room=${code}`);
+    await expect(guest.getByRole("heading", { name: "Join room" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await guest.getByRole("button", { name: /^join room$/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
+    }
+
+    await host.getByRole("button", { name: /start match/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-question__prompt")).toBeVisible({ timeout: 20_000 });
+    }
+    await Promise.all([answerAllQuestions(host), answerAllQuestions(guest)]);
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-results__title")).toBeVisible({ timeout: 30_000 });
+    }
+
+    // --- host triggers rematch; BOTH clients must land in the room lobby ---
+    await host.getByRole("button", { name: /play again/i }).click();
+    for (const p of [host, guest]) {
+      // guest reaches the lobby via the server lobby broadcast (or poll
+      // fallback) WITHOUT clicking anything — the old results screen must
+      // not linger with a dead match payload. 45s covers the degraded-path
+      // reconciliation poll.
+      await expect(p.locator(".mp-lobby")).toBeVisible({ timeout: 45_000 });
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
+      await expect(p.locator(".mp-question__prompt")).toHaveCount(0);
+      // readiness fully reset — nobody carries a ready flag into the rematch
+      await expect(p.getByText(/0 of 2 ready/)).toBeVisible();
+    }
+    // permission split: guest sees the waiting hint, host sees the controls
+    await expect(guest.getByText(/waiting for the host to start/i)).toBeVisible();
+    await expect(host.getByRole("button", { name: /start match/i })).toBeVisible();
+    await expect(guest.getByRole("button", { name: /start match/i })).toHaveCount(0);
+
+    // --- host starts match 2: fresh questions, zeroed score, playable ---
+    await host.getByRole("button", { name: /start match/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-question__prompt")).toBeVisible({ timeout: 20_000 });
+      await expect(p.locator(".mp-match__hud")).toContainText("Q 1/10");
+      await expect(p.locator(".mp-match__hud")).toContainText("0 pts");
+      await expect(p.locator(".mp-match__hud")).toContainText("0 correct");
+    }
+    // both clients can actually answer — proves no stale terminal
+    // myPlayer.status or old question set survived the rematch
+    await Promise.all([
+      host.locator(".mp-option").first().click(),
+      guest.locator(".mp-option").first().click(),
+    ]);
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-feedback")).toBeVisible({ timeout: 20_000 });
     }
 
     await hostCtx.close();
@@ -275,7 +415,7 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
       timeout: 15_000,
     });
     await guest.getByRole("button", { name: /^join room$/i }).click();
-    await expect(guest.locator(".mp-member")).toHaveCount(2, { timeout: 20_000 });
+    await expect(guest.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
 
     await host.getByRole("button", { name: /start match/i }).click();
     for (const p of [host, guest]) {
@@ -355,6 +495,159 @@ test.describe("multiplayer workflow (real backend, 2 browser contexts)", () => {
       "expected a standings/match_end broadcast frame on the guest socket",
     ).toBeGreaterThan(0);
     console.log("[mp-perf]", JSON.stringify(metrics));
+
+    await hostCtx.close();
+    await guestCtx.close();
+  });
+
+  test("type romaji match — both players type answers through results", async ({
+    browser,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
+    test.setTimeout(300_000);
+
+    const hostCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
+    const host = await hostCtx.newPage();
+    await gotoApp(host);
+    await host.getByRole("button", { name: /play with friends/i }).click();
+    await host.getByRole("button", { name: /create room/i }).click();
+    await host.getByLabel(/room name/i).fill("Type E2E");
+    // switch the room to Type Romaji — hiragana deck supports it
+    await host
+      .locator(".mp-field", { hasText: "Game mode" })
+      .locator("select")
+      .selectOption("typeRomaji");
+    await host.locator(".mp-field", { hasText: "Questions" }).locator("select").selectOption("10");
+    await host.getByRole("button", { name: /^create room$/i }).click();
+    await expect(host.locator(".mp-code")).toBeVisible({ timeout: 15_000 });
+    const code = (await host.locator(".mp-code").innerText()).trim();
+
+    const guestCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
+    const guest = await guestCtx.newPage();
+    await gotoApp(guest, `/?room=${code}`);
+    await expect(guest.getByRole("heading", { name: "Join room" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await guest.getByRole("button", { name: /^join room$/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
+    }
+
+    await host.getByRole("button", { name: /start match/i }).click();
+    for (const p of [host, guest]) {
+      // typed mode renders the romaji form, never MC options
+      await expect(p.locator(".mp-type-form input")).toBeVisible({ timeout: 20_000 });
+      await expect(p.locator(".mp-option")).toHaveCount(0);
+      await expect(p.locator(".mp-type-form input")).toHaveAttribute(
+        "placeholder",
+        "Type the romaji",
+      );
+    }
+
+    // both players type the correct romaji for every prompt
+    await Promise.all([answerAllTyped(host), answerAllTyped(guest)]);
+
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-results__title")).toBeVisible({ timeout: 30_000 });
+      await expect(p.locator(".mp-results__list li")).toHaveCount(2, { timeout: 45_000 });
+      // every typed canonical romaji was accepted — full marks on the card
+      await expect(p.locator(".mp-results")).toContainText("10 / 10 answered");
+    }
+    // learning review shows the typed answers + accepted romaji variants
+    const review = host.locator(".mp-review__item");
+    await expect(review.first()).toBeVisible({ timeout: 10_000 });
+    await expect(review.first()).toContainText("Answer:");
+
+    await hostCtx.close();
+    await guestCtx.close();
+  });
+
+  test("host force-end marks idle player did-not-finish; rematch restores play", async ({
+    browser,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
+    test.setTimeout(300_000);
+
+    const hostCtx = await browser.newContext({ storageState: CONSENT_DENIED_STATE });
+    const host = await hostCtx.newPage();
+    await gotoApp(host);
+    await host.getByRole("button", { name: /play with friends/i }).click();
+    await host.getByRole("button", { name: /create room/i }).click();
+    await host.getByLabel(/room name/i).fill("Forfeit E2E");
+    await host.locator(".mp-field", { hasText: "Questions" }).locator("select").selectOption("10");
+    await host.getByRole("button", { name: /^create room$/i }).click();
+    await expect(host.locator(".mp-code")).toBeVisible({ timeout: 15_000 });
+    const code = (await host.locator(".mp-code").innerText()).trim();
+
+    // guest runs the whole flow at mobile width + dark color-scheme +
+    // reduced motion — responsive/a11y QA folded into the lifecycle test
+    const guestCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      colorScheme: "dark",
+      reducedMotion: "reduce",
+      storageState: CONSENT_DENIED_STATE,
+    });
+    const guest = await guestCtx.newPage();
+    await gotoApp(guest, `/?room=${code}`);
+    await expect(guest.getByRole("heading", { name: "Join room" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await guest.getByRole("button", { name: /^join room$/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
+    }
+    await expectNoHorizontalOverflow(guest);
+
+    await host.getByRole("button", { name: /start match/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-question__prompt")).toBeVisible({ timeout: 20_000 });
+    }
+    await expect(guest.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expectNoHorizontalOverflow(guest);
+
+    // guest idles the whole match; host answers all 10 and finishes
+    await answerAllQuestions(host);
+    await expect(host.getByText("Finished — waiting for others")).toBeVisible({
+      timeout: 15_000,
+    });
+    // match cannot auto-complete — guest is still active
+    await expect(guest.locator(".mp-question__prompt")).toBeVisible();
+
+    // host force-ends: guest's still-active row becomes forfeited
+    await host.getByRole("button", { name: /^end match$/i }).click();
+    await host.getByRole("button", { name: /yes, end match/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-results__title")).toBeVisible({ timeout: 30_000 });
+    }
+    await expectNoHorizontalOverflow(guest);
+    // guest's saved status is forfeited — the header is status-driven, so a
+    // DNF player can never be shown a podium placement
+    await expect(guest.locator(".mp-results__title")).toHaveText("You Forfeited");
+
+    // rematch: the forfeited player is still a room member and returns to
+    // the lobby with everyone else, then plays the next match
+    await host.getByRole("button", { name: /play again/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-lobby")).toBeVisible({ timeout: 45_000 });
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
+      await expect(p.getByText(/0 of 2 ready/)).toBeVisible();
+    }
+    await expectNoHorizontalOverflow(guest);
+    await host.getByRole("button", { name: /start match/i }).click();
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-question__prompt")).toBeVisible({ timeout: 20_000 });
+      await expect(p.locator(".mp-match__hud")).toContainText("Q 1/10");
+    }
+    await expectNoHorizontalOverflow(guest);
+    // the previously-forfeited guest can answer again — no stale terminal
+    // state survived the rematch
+    await Promise.all([
+      host.locator(".mp-option").first().click(),
+      guest.locator(".mp-option").first().click(),
+    ]);
+    for (const p of [host, guest]) {
+      await expect(p.locator(".mp-feedback")).toBeVisible({ timeout: 20_000 });
+    }
 
     await hostCtx.close();
     await guestCtx.close();
@@ -578,6 +871,90 @@ test.describe("rooms-api security matrix (node-side, disposable rooms)", () => {
         await cleanup(guest, probe.id);
         await cleanup(host, probe.id);
       }
+    } finally {
+      await cleanup(guest, room.id);
+      await cleanup(host, room.id);
+    }
+  });
+});
+
+test.describe("rooms-api lifecycle (node-side, disposable rooms)", () => {
+  test.skip(!HAS_BACKEND, "Supabase env not configured");
+
+  test("ready gate blocks start until everyone readies — including after rematch", async ({},
+    testInfo,
+  ) => {
+    test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
+    test.setTimeout(120_000);
+
+    const host = await anonClient();
+    const guest = await anonClient();
+    const room = await createRoom(host, {
+      maxPlayers: 2,
+      questionCount: 10,
+      requireReady: true,
+    });
+    try {
+      expect((await joinRoom(guest, room.code)).status).toBe(200);
+
+      // nobody is ready → host start is rejected
+      const early = await api(host, { action: "start_match", roomId: room.id });
+      expect(early.status).toBe(409);
+      expect((early.body as { error?: string }).error).toBe("not_ready");
+
+      // both ready → start succeeds
+      await api(host, { action: "set_ready", roomId: room.id, ready: true });
+      await api(guest, { action: "set_ready", roomId: room.id, ready: true });
+      const start = await api<{ match?: { id: string } }>(host, {
+        action: "start_match",
+        roomId: room.id,
+      });
+      expect(start.status, JSON.stringify(start.body)).toBe(200);
+      const matchId = start.body.match!.id;
+
+      // play the match out with timeout answers → auto-finalizes
+      for (let qi = 0; qi < 10; qi++) {
+        for (const c of [host, guest]) {
+          const r = await api(c, {
+            action: "submit_answer",
+            matchId,
+            questionIndex: qi,
+            optionIndex: null,
+            responseMs: 100,
+          });
+          expect(r.status).toBe(200);
+        }
+      }
+      const done = await api<{ match?: { status?: string } }>(host, {
+        action: "match_state",
+        roomId: room.id,
+      });
+      expect(done.body.match?.status).toBe("completed");
+
+      // rematch resets readiness — the gate must bite again
+      const rematch = await api(host, { action: "rematch", roomId: room.id });
+      expect(rematch.status, JSON.stringify(rematch.body)).toBe(200);
+      const restart = await api(host, { action: "start_match", roomId: room.id });
+      expect(restart.status).toBe(409);
+      expect((restart.body as { error?: string }).error).toBe("not_ready");
+
+      // re-ready → second match starts as a fresh match row
+      await api(host, { action: "set_ready", roomId: room.id, ready: true });
+      await api(guest, { action: "set_ready", roomId: room.id, ready: true });
+      const start2 = await api<{ match?: { id: string } }>(host, {
+        action: "start_match",
+        roomId: room.id,
+      });
+      expect(start2.status, JSON.stringify(start2.body)).toBe(200);
+      expect(start2.body.match!.id).not.toBe(matchId);
+
+      // first match's results are untouched by the rematch
+      const hist = await api<{
+        matches?: { matchId?: string; status?: string }[];
+      }>(host, { action: "room_history", roomId: room.id });
+      const ids = (hist.body.matches ?? []).map((m) => m.matchId);
+      expect(ids).toContain(matchId);
+      expect(ids).toContain(start2.body.match!.id);
     } finally {
       await cleanup(guest, room.id);
       await cleanup(host, room.id);

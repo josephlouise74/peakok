@@ -1,0 +1,13 @@
+# Allow all crawlers including AdSense
+User-agent: *
+Allow: /
+
+# Explicitly allow AdSense crawlers
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: Google-Display-Ads-Bot
+Allow: /
+
+# Sitemap
+Sitemap: https://pekok-nihongo.vercel.app/sitemap.xml

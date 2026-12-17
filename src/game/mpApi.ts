@@ -97,6 +97,9 @@ export interface MpReviewQuestion {
 export interface MpMatchInfo {
   id: string;
   status: string;
+  /** 1-based match number within the room. Present on match_detail; added to
+   *  room_state/match_state payloads in v2 — absent until rooms-api redeploys. */
+  matchIndex?: number | null;
   /** Null for server-driven matches — the generation seed is secret and the
    *  client renders `questions` instead. Only legacy matches expose a seed. */
   seed: string | null;
@@ -242,6 +245,15 @@ export async function mpApi<T = unknown>(
   return data as T;
 }
 
+/** Voluntary surrender — server-authoritative via rooms-api →
+ *  surrender_mp_match RPC. Idempotent; preserves score/progress. */
+export function surrenderMatch(client: SupabaseClient, matchId: string) {
+  return mpApi<{ ok: boolean; surrendered?: boolean; player?: unknown; standings?: unknown }>(
+    client,
+    { action: "surrender_match", matchId },
+  );
+}
+
 /* ------------------------------ normalization ---------------------------- */
 
 /** Normalize a raw settings JSONB object into MpRoomSettings. Absent/invalid
@@ -310,6 +322,10 @@ export function normalizeMatch(raw: Record<string, unknown>): MpMatchInfo {
   return {
     id: String(raw.id),
     status: String(raw.status),
+    matchIndex:
+      raw.matchIndex === null || raw.matchIndex === undefined
+        ? null
+        : Number(raw.matchIndex) || null,
     seed: raw.seed == null ? null : String(raw.seed),
     questionCount: Number(raw.questionCount) || 20,
     startedAt: String(raw.startedAt),

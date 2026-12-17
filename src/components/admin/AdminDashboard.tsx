@@ -67,7 +67,7 @@ export function AdminDashboard({ dispatch, client }: AdminDashboardProps) {
           type="button"
           role="tab"
           aria-selected={tab === "overview"}
-          className={`admin-tab${tab === "overview" ? "is-active" : ""}`}
+          className={`admin-tab${tab === "overview" ? " is-active" : ""}`}
           onClick={() => setTab("overview")}
         >
           Overview
@@ -76,7 +76,7 @@ export function AdminDashboard({ dispatch, client }: AdminDashboardProps) {
           type="button"
           role="tab"
           aria-selected={tab === "users"}
-          className={`admin-tab${tab === "users" ? "is-active" : ""}`}
+          className={`admin-tab${tab === "users" ? " is-active" : ""}`}
           onClick={() => setTab("users")}
         >
           Users

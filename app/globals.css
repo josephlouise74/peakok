@@ -4551,6 +4551,47 @@ h2 {
   white-space: nowrap;
 }
 
+.mp-status {
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  margin-left: 0.35rem;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.mp-surrender {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+
+.mp-surrender__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.mp-dnf {
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .mp-recent {
   display: grid;
   gap: 0.5rem;
@@ -4732,16 +4773,322 @@ h2 {
   opacity: 0.8;
 }
 
+/* collapsible standings header (active play only — finished/surrendered
+   views keep the plain h2 and an always-open list) */
+.mp-standings__toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  cursor: pointer;
+  text-align: left;
+}
+
+.mp-standings__toggle svg {
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+
+.mp-standings__toggle svg.is-open {
+  transform: rotate(90deg);
+}
+
+.mp-standings__count {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--foreground);
+  opacity: 0.7;
+}
+
+/* 3-2-1-GO countdown overlay */
+.mp-countdown {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  padding: 2rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.mp-countdown__num {
+  font-size: clamp(3rem, 14vw, 5rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent-text);
+  animation: mp-count-pop 0.4s ease-out;
+}
+
+.mp-countdown__sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+@keyframes mp-count-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-countdown__num {
+    animation: none;
+  }
+
+  .mp-standings__toggle svg {
+    transition: none;
+  }
+}
+
+/* connection-state chip in the match HUD */
+.mp-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.mp-conn__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mp-conn--ok {
+  color: var(--success);
+}
+
+.mp-conn--warn {
+  color: var(--warning, #b45309);
+}
+
+.mp-conn--bad {
+  color: var(--danger);
+}
+
+/* finished-waiting panel + verdict meta line */
+.mp-finished__score {
+  margin: 0;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.mp-feedback__meta {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* match summary — header → section nav → overview/standings → performance →
+   review → room actions. Desktop puts standings in a right rail; mobile
+   stacks in DOM order (overview → standings → performance → review). */
 .mp-results {
   display: grid;
   gap: 1rem;
-  width: min(100%, 34rem);
+  width: min(100%, 56rem);
   margin: 0 auto;
+}
+
+@media (min-width: 62rem) {
+  .mp-results {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-areas:
+      "head head"
+      "nav nav"
+      "overview standings"
+      "performance standings"
+      "review review"
+      "practice practice"
+      "room room";
+    align-items: start;
+  }
+
+  .mp-results__head {
+    grid-area: head;
+  }
+  .mp-results__nav {
+    grid-area: nav;
+  }
+  .mp-results__overview {
+    grid-area: overview;
+  }
+  .mp-results__standings {
+    grid-area: standings;
+  }
+  .mp-results__performance {
+    grid-area: performance;
+  }
+  .mp-results__review {
+    grid-area: review;
+  }
+  .mp-results__practice {
+    grid-area: practice;
+  }
+  .mp-results__room {
+    grid-area: room;
+  }
+}
+
+/* embedded variant (match-history detail): no head/nav children, so skip the
+   desktop grid areas and keep a plain stacked flow */
+.mp-results--plain {
+  display: block;
+}
+
+.mp-results--plain > * + * {
+  margin-top: 1rem;
 }
 
 .mp-results h2 {
   margin: 0;
   text-align: center;
+}
+
+.mp-results__head {
+  text-align: center;
+}
+
+.mp-results__title {
+  margin: 0.25rem 0 0.5rem;
+  font-size: clamp(1.5rem, 5vw, 2.25rem);
+  font-weight: 800;
+}
+
+.mp-results__title--win {
+  color: var(--warning, #b45309);
+}
+
+.mp-results__title--place {
+  color: var(--accent-text);
+}
+
+.mp-results__title--dnf,
+.mp-results__title--ended {
+  color: var(--muted);
+}
+
+.mp-results__nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.375rem;
+}
+
+.mp-results__nav .mp-hist-chip {
+  text-decoration: none;
+}
+
+.mp-results h2.mp-results__section-title {
+  margin: 0 0 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  text-align: left;
+}
+
+.mp-results__overview,
+.mp-results__performance,
+.mp-results__review,
+.mp-results__practice,
+.mp-results__room,
+.mp-results__standings {
+  min-width: 0;
+}
+
+.mp-results__note {
+  margin: 0.75rem 0 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  font-size: 0.875rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* overview metric grid + result standings card */
+.mp-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.mp-overview__row {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+.mp-overview__row dt {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.mp-overview__row dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.mp-result-standings {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  padding: 0.75rem 1rem;
+}
+
+.mp-results h2.mp-result-standings__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  text-align: left;
+}
+
+.mp-result-standings__title--dnf {
+  margin-top: 1rem;
+}
+
+.mp-result-standings__empty,
+.mp-result-standings__note {
+  margin: 0 0 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.mp-results__list li.is-winner {
+  border-color: var(--warning, #b45309);
 }
 
 .mp-results__list {

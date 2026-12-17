@@ -163,7 +163,7 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
         <div className="segmented" role="group" aria-label="Ramp mode">
           <button
             type="button"
-            className={`segmented__btn${prefs.ramp ? "is-active" : ""}`}
+            className={`segmented__btn${prefs.ramp ? " is-active" : ""}`}
             aria-pressed={prefs.ramp}
             onClick={() => dispatch({ type: "updateSurvivalPref", patch: { ramp: !prefs.ramp } })}
           >
@@ -171,7 +171,7 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
           </button>
           <button
             type="button"
-            className={`segmented__btn${!prefs.ramp ? "is-active" : ""}`}
+            className={`segmented__btn${!prefs.ramp ? " is-active" : ""}`}
             aria-pressed={!prefs.ramp}
             onClick={() => dispatch({ type: "updateSurvivalPref", patch: { ramp: false } })}
           >

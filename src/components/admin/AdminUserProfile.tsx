@@ -144,7 +144,7 @@ export function AdminUserProfile({ state, dispatch, client }: AdminUserProfilePr
                 type="button"
                 role="tab"
                 aria-selected={tab === t.value}
-                className={`admin-tab${tab === t.value ? "is-active" : ""}`}
+                className={`admin-tab${tab === t.value ? " is-active" : ""}`}
                 onClick={() => setTab(t.value)}
               >
                 {t.label}

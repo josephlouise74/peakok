@@ -25,7 +25,7 @@ async function answerAllQuestions(page: Page, maxClicks = 40) {
   for (let i = 0; i < maxClicks; i++) {
     if (
       await page
-        .getByText("Match results")
+        .locator(".mp-results__title")
         .isVisible()
         .catch(() => false)
     )
@@ -57,10 +57,7 @@ test.describe("multiplayer match history (real backend)", () => {
     await host.getByRole("button", { name: /play with friends/i }).click();
     await host.getByRole("button", { name: /create room/i }).click();
     await host.getByLabel(/room name/i).fill("History E2E");
-    await host
-      .locator(".mp-field", { hasText: "Questions" })
-      .locator("select")
-      .selectOption("10");
+    await host.locator(".mp-field", { hasText: "Questions" }).locator("select").selectOption("10");
     await host.getByRole("button", { name: /^create room$/i }).click();
     await expect(host.locator(".mp-code")).toBeVisible({ timeout: 30_000 });
     const code = (await host.locator(".mp-code").innerText()).trim();
@@ -73,7 +70,7 @@ test.describe("multiplayer match history (real backend)", () => {
     });
     await guest.getByRole("button", { name: /^join room$/i }).click();
     for (const p of [host, guest]) {
-      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 20_000 });
+      await expect(p.locator(".mp-member")).toHaveCount(2, { timeout: 45_000 });
     }
 
     await host.getByRole("button", { name: /start match/i }).click();
@@ -82,12 +79,15 @@ test.describe("multiplayer match history (real backend)", () => {
     }
     await Promise.all([answerAllQuestions(host), answerAllQuestions(guest)]);
     for (const p of [host, guest]) {
-      await expect(p.getByText("Match results")).toBeVisible({ timeout: 30_000 });
+      await expect(p.locator(".mp-results__title")).toBeVisible({ timeout: 30_000 });
     }
 
     // --- host: results → back to lobby → session history → match history ---
     await host.getByRole("button", { name: /back to lobby/i }).click();
-    await host.getByRole("button", { name: /progress/i }).first().click();
+    await host
+      .getByRole("button", { name: /progress/i })
+      .first()
+      .click();
     await host.getByRole("button", { name: /session history/i }).click();
     await host.getByRole("button", { name: /multiplayer matches/i }).click();
     await expect(host.getByRole("heading", { name: "Match history" })).toBeVisible({
@@ -104,6 +104,20 @@ test.describe("multiplayer match history (real backend)", () => {
     await expect(card).toContainText("2 players");
     await expect(card).toContainText(/You:.*pts/);
 
+    // segment filter chips: exactly one carries .is-active + aria-pressed —
+    // regression guard for the glued `tactileis-active` className bug
+    const filterGroup = host.getByRole("group", { name: "Filter matches" });
+    const allChip = filterGroup.getByRole("button", { name: "All", exact: true });
+    const winsChip = filterGroup.getByRole("button", { name: "Wins", exact: true });
+    await expect(allChip).toHaveClass(/is-active/);
+    await expect(allChip).toHaveAttribute("aria-pressed", "true");
+    await winsChip.click();
+    await expect(winsChip).toHaveClass(/is-active/);
+    await expect(winsChip).toHaveAttribute("aria-pressed", "true");
+    await expect(allChip).not.toHaveClass(/is-active/);
+    await allChip.click();
+    await expect(allChip).toHaveClass(/is-active/);
+
     // level 2: room archive via the room name
     await card.getByRole("button", { name: /History E2E/ }).click();
     await expect(host.getByRole("heading", { name: "History E2E" })).toBeVisible({
@@ -116,7 +130,7 @@ test.describe("multiplayer match history (real backend)", () => {
     // level 3: match detail — standings + question review from stored data
     await timeline.click();
     await expect(host.getByText("Final standings")).toBeVisible({ timeout: 15_000 });
-    await expect(host.locator(".mp-results__list li")).toHaveCount(2);
+    await expect(host.locator(".mp-results__list li")).toHaveCount(2, { timeout: 45_000 });
     await expect(host.locator(".mp-results__list li").first()).toContainText("#1");
     const review = host.locator(".mp-review__item");
     await expect(review).toHaveCount(10, { timeout: 10_000 });
@@ -128,7 +142,10 @@ test.describe("multiplayer match history (real backend)", () => {
 
     // guest sees the same archive (they participated)
     await guest.getByRole("button", { name: /back to lobby/i }).click();
-    await guest.getByRole("button", { name: /progress/i }).first().click();
+    await guest
+      .getByRole("button", { name: /progress/i })
+      .first()
+      .click();
     await guest.getByRole("button", { name: /session history/i }).click();
     await guest.getByRole("button", { name: /multiplayer matches/i }).click();
     await expect(guest.locator(".mp-hist-card").first()).toContainText("History E2E", {

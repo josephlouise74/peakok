@@ -247,7 +247,7 @@ function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
                 <button
                   key={value}
                   type="button"
-                  className={`topbar__menu-theme${state.theme === value ? "is-active" : ""}`}
+                  className={`topbar__menu-theme${state.theme === value ? " is-active" : ""}`}
                   aria-pressed={state.theme === value}
                   onClick={() => dispatch({ type: "setTheme", theme: value })}
                 >
@@ -283,6 +283,26 @@ function TopBarMenu({ state, dispatch, isAdmin }: TopBarProps) {
               onClick={() => setOpen(false)}
             >
               JLPT N5 kanji list
+            </Link>
+          </div>
+          <div className="topbar__menu-sep" role="separator" />
+          <div className="topbar__menu-group" role="group" aria-label="About">
+            <span className="topbar__menu-label">About</span>
+            <Link
+              href="/about"
+              className="topbar__menu-item topbar__menu-item--link"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+            >
+              About Osup Nihongo
+            </Link>
+            <Link
+              href="/contact"
+              className="topbar__menu-item topbar__menu-item--link"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+            >
+              Contact
             </Link>
           </div>
           <div className="topbar__menu-sep" role="separator" />

@@ -25,7 +25,14 @@ import {
   stashMpPractice,
 } from "../../game/mpPractice";
 import type { MpAuth } from "./MultiplayerScreen";
-import { MpQuestionReview, MpStandingsList } from "./MpMatchResults";
+import {
+  matchOutcome,
+  MpQuestionReview,
+  MpResultsOverview,
+  MpResultsPerformance,
+  MpResultsStandings,
+  reviewHasTiming,
+} from "./MpMatchResults";
 import { formatDateTime } from "../historyFormat";
 
 /**
@@ -264,6 +271,10 @@ export function MpHistoryScreen({
   const detailPractice =
     detail && detail.match.status === "completed" ? practiceSetsFromDetail(detail.match) : null;
   const missedCount = detailPractice?.missed.length ?? 0;
+  // personalized header — same outcome rules as the live results view
+  const detailOutcome = detail
+    ? matchOutcome(detail.match.me, detail.match.standings ?? [], detail.match.status)
+    : null;
 
   /* -------------------------------- render --------------------------------- */
 
@@ -633,7 +644,7 @@ export function MpHistoryScreen({
                   Match #{detail.match.matchIndex}
                   {detail.room ? ` · ${detail.room.name}` : ""}
                 </p>
-                <h1>{matchStatusLabel(detail.match.status)}</h1>
+                <h1>{detailOutcome?.title ?? matchStatusLabel(detail.match.status)}</h1>
                 <p className="lede">
                   {formatDateTime(Date.parse(detail.match.endedAt ?? detail.match.startedAt))}
                   {detail.match.endedAt && detail.match.startedAt
@@ -661,31 +672,31 @@ export function MpHistoryScreen({
                 )}
               </section>
 
-              {detail.match.me && (
-                <section className="mp-detail__me" aria-label="Your result">
-                  <span className="mp-detail__me-rank">
-                    {detail.match.me.rank != null ? `#${detail.match.me.rank}` : "—"}
-                  </span>
-                  <span className="mp-detail__me-stats">
-                    <strong>{(detail.match.me.score ?? 0).toLocaleString()} pts</strong>
-                    <span>
-                      {detail.match.me.correct_count ?? 0}/{detail.match.me.answered_count ?? 0}{" "}
-                      correct
-                      {detail.match.me.duration_ms != null
-                        ? ` · ${formatMs(detail.match.me.duration_ms)}`
-                        : ""}
-                    </span>
-                  </span>
+              <section className="mp-results mp-results--plain">
+                <section className="mp-results__overview" aria-label="Your result">
+                  <h2 className="mp-results__section-title">Your result</h2>
+                  <MpResultsOverview
+                    me={detail.match.me ?? null}
+                    match={detail.match}
+                    roomName={detail.room?.name}
+                    playerCount={detail.match.standings?.length}
+                  />
                 </section>
-              )}
-
-              <section className="mp-results">
-                <h2>Final standings</h2>
-                <MpStandingsList
-                  standings={detail.match.standings ?? []}
-                  meId={detail.match.me?.id}
-                />
-                {detail.match.review && <MpQuestionReview review={detail.match.review} />}
+                <aside className="mp-results__standings">
+                  <MpResultsStandings standings={detail.match.standings ?? []} />
+                </aside>
+                {detail.match.review && reviewHasTiming(detail.match.review) && (
+                  <section className="mp-results__performance">
+                    <h2 className="mp-results__section-title">Performance</h2>
+                    <MpResultsPerformance review={detail.match.review} />
+                  </section>
+                )}
+                {detail.match.review && (
+                  <section className="mp-results__review">
+                    <h2 className="mp-results__section-title">Learning review</h2>
+                    <MpQuestionReview review={detail.match.review} />
+                  </section>
+                )}
               </section>
 
               {detailPractice?.deckId && detailPractice.all.length > 0 && (
@@ -791,8 +802,20 @@ export function MpHistoryScreen({
     const d = detail;
     if (!d) return;
     const me = d.match.me;
-    const rank = me?.rank != null ? `, rank #${me.rank}` : "";
-    const text = `I scored ${(me?.score ?? 0).toLocaleString()} pts${rank} in match #${d.match.matchIndex} of "${d.room?.name ?? "a room"}" on Osup Nihongo.`;
+    const pts = (me?.score ?? 0).toLocaleString();
+    const ctx = `match #${d.match.matchIndex} of "${d.room?.name ?? "a room"}" on Osup Nihongo`;
+    // truthful outcome text — official rank only for finishers; DNF shares
+    // the preserved score without any placement claim
+    let text: string;
+    if (me?.rank != null) {
+      text = `I finished #${me.rank} with ${pts} pts in ${ctx}.`;
+    } else if (me?.status === "surrendered") {
+      text = `I scored ${pts} pts before surrendering in ${ctx}.`;
+    } else if (me?.status === "forfeited") {
+      text = `I scored ${pts} pts in ${ctx} that ended while I was still playing.`;
+    } else {
+      text = `I scored ${pts} pts in ${ctx}.`;
+    }
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({ title: "Osup Nihongo — match result", text });

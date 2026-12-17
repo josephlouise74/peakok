@@ -33,6 +33,7 @@ import {
   normalizeMatchPlayer,
   normalizeMember,
   normalizeRoom,
+  surrenderMatch,
   MpApiError,
   type MpMatchInfo,
   type MpMatchPlayer,
@@ -43,7 +44,15 @@ import {
 } from "../../game/mpApi";
 import { getMpIdentity, type MpIdentity } from "../../game/mpSession";
 import { practiceSetsFromDetail, stashMpPractice } from "../../game/mpPractice";
-import { MpQuestionReview, MpStandingsList } from "./MpMatchResults";
+import { MpLiveStandings } from "./MpLiveStandings";
+import {
+  matchOutcome,
+  MpQuestionReview,
+  MpResultsOverview,
+  MpResultsPerformance,
+  MpResultsStandings,
+  reviewHasTiming,
+} from "./MpMatchResults";
 import { MpConfigFields, type MpGameConfig } from "./MpConfigFields";
 
 export interface MpAuth {
@@ -180,6 +189,8 @@ function memberStatusLabel(m: Pick<MpMember, "status" | "isReady">): string {
   if (m.isReady) return "ready";
   if (m.status === "active") return "in match";
   if (m.status === "finished") return "done";
+  if (m.status === "surrendered") return "surrendered";
+  if (m.status === "forfeited") return "forfeited";
   if (m.status === "joined") return "waiting";
   return m.status;
 }
@@ -272,6 +283,10 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     correct: boolean;
     label: string;
     accepted?: string[] | null;
+    /** server-derived score delta for this answer (null if player row absent) */
+    points?: number | null;
+    /** client-measured response time, shown as feedback only */
+    responseMs?: number;
   } | null>(null);
   const [finishedWaiting, setFinishedWaiting] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -283,6 +298,13 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   } | null>(null);
   // typeRomaji draft + last submitted text (shown in the pending/feedback UI)
   const [typedDraft, setTypedDraft] = useState("");
+  // surrender flow: two-step inline confirm, then read-only spectate
+  const [surrenderConfirm, setSurrenderConfirm] = useState(false);
+  // host force-end flow: same two-step pattern — ends the match for everyone
+  const [endMatchConfirm, setEndMatchConfirm] = useState(false);
+  // 3-2-1-GO: server-time instant (ms epoch) when question input unlocks.
+  // Anchored to match.startedAt so all players unlock together; null = live.
+  const [countdownGoAt, setCountdownGoAt] = useState<number | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const pollRef = useRef<number | null>(null);
@@ -291,11 +313,14 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   const meRef = useRef<MpMember | null>(null);
   const roomRef = useRef<MpRoom | null>(null);
   const matchRef = useRef<MpMatchInfo | null>(null);
+  const myPlayerRef = useRef<MpMatchPlayer | null>(null);
   const viewRef = useRef<View>("home");
   const questionsRef = useRef<MpPublicQuestion[]>([]);
   const answerLogRef = useRef<MpAnswerRecord[]>([]);
   const submittedRef = useRef(false);
   const resultsRecordedRef = useRef(false);
+  // countdown runs once per match id (rematch gets a fresh id → runs again)
+  const countdownMatchRef = useRef<string | null>(null);
   // ordering guard for server standings/match_end broadcasts (ISO `t`)
   const standingsTRef = useRef(0);
   // server-clock offset (serverTime − client now) for drift-free elapsed time
@@ -307,6 +332,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     meRef.current = me;
     roomRef.current = room;
     matchRef.current = match;
+    myPlayerRef.current = myPlayer;
     viewRef.current = view;
     questionsRef.current = questions;
     answerLogRef.current = answerLog;
@@ -346,11 +372,59 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   }, []);
 
   const recordResultsOnce = useCallback(() => {
-    if (resultsRecordedRef.current) return;
+    if (resultsRecordedRef.current || answerLogRef.current.length === 0) return;
     resultsRecordedRef.current = true;
     const deckId = matchRef.current?.settings.deckId ?? roomRef.current?.settings.deckId;
     if (deckId) onMpAnswers?.(deckId, answerLogRef.current);
   }, [onMpAnswers]);
+
+  /** Clear all match-scoped ephemeral state — questions, answers, verdicts,
+   *  players, standings, lobby editing. Runs whenever the room transitions
+   *  between matches (rematch, new match start, room change) so no stale
+   *  question/answer/score state can leak into the next match. Deliberately
+   *  leaves countdownGoAt alone: the countdown is keyed by match.id and
+   *  re-anchors itself, and clearing it would rob the host of their own
+   *  match_start broadcast echo. */
+  const resetMatchState = useCallback(() => {
+    setMatch(null);
+    setMyPlayer(null);
+    setQuestions([]);
+    setQIndex(0);
+    setAnswerLog([]);
+    setLastPick(null);
+    setPendingPick(null);
+    setTypedDraft("");
+    setFinishedWaiting(false);
+    setSurrenderConfirm(false);
+    setStandings([]);
+    setEditingSettings(false);
+    setEditConfig(null);
+    submittedRef.current = false;
+    resultsRecordedRef.current = false;
+  }, []);
+
+  /** results/match → room lobby (rematch reset or room-state reconciliation).
+   *  Records the finished match's answers BEFORE wiping them. */
+  const enterLobby = useCallback(() => {
+    recordResultsOnce();
+    resetMatchState();
+    setView("lobby");
+  }, [recordResultsOnce, resetMatchState]);
+
+  /** lobby/results/stale-match → a (possibly new) in-progress match. The
+   *  authoritative match block comes from room_state; questions reload via
+   *  the resume effect because resetMatchState emptied the question list. */
+  const enterMatch = useCallback(
+    (s: MpRoomState) => {
+      recordResultsOnce();
+      resetMatchState();
+      setMatch(s.match);
+      setMyPlayer(s.match?.me ?? null);
+      setStandings(s.match?.standings ?? []);
+      setView("match");
+    },
+    [recordResultsOnce, resetMatchState],
+  );
 
   const refreshState = useCallback(async () => {
     const id = identityRef.current;
@@ -378,8 +452,21 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       } else if (s.room.status === "completed") {
         recordResultsOnce();
         setView("results");
-      } else if (s.room.status === "in_progress" && s.match && viewRef.current === "lobby") {
-        setView("match");
+      } else if (s.room.status === "in_progress" && s.match) {
+        // lobby→match, results→match (fast rematch+restart), and a NEW match
+        // id arriving while still on the old match view all funnel here —
+        // enterMatch resets stale questions/answers/score first.
+        if (viewRef.current !== "match" || matchRef.current?.id !== s.match.id) {
+          enterMatch(s);
+        }
+      } else if (
+        (s.room.status === "waiting" || s.room.status === "starting") &&
+        (viewRef.current === "results" || viewRef.current === "match")
+      ) {
+        // rematch reset (or reconciliation after a missed broadcast): the
+        // room is back in the lobby — don't leave players on a dead results
+        // or question screen.
+        enterLobby();
       }
     } catch (e) {
       if (e instanceof MpApiError && (e.code === "not_a_member" || e.code === "not_found")) {
@@ -388,7 +475,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
         setView("home");
       }
     }
-  }, [applyRoomState, recordResultsOnce]);
+  }, [applyRoomState, recordResultsOnce, enterMatch, enterLobby]);
 
   /* ------------------------------ channel --------------------------------- */
 
@@ -413,11 +500,44 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
             member: s.members.find((m) => m.id === myId) ?? s.member,
             members: s.members.map((m) => ({ ...m, isSelf: m.id === myId })),
           });
+          // mirror the poll-path transitions: a rematch lobby broadcast must
+          // pull results/match viewers back to the lobby, and an in-progress
+          // broadcast must pull lobby/results viewers into the new match.
+          const st = s.room?.status;
+          const v = viewRef.current;
+          if (
+            st === "in_progress" &&
+            s.match &&
+            (v !== "match" || matchRef.current?.id !== s.match.id)
+          ) {
+            enterMatch(s);
+          } else if (
+            (st === "waiting" || st === "starting") &&
+            (v === "results" || v === "match")
+          ) {
+            enterLobby();
+          } else if (st === "completed" && v === "match") {
+            recordResultsOnce();
+            setView("results");
+          }
         }
       })
       .on("broadcast", { event: "match_start" }, ({ payload }) => {
         const p = payload as { match?: Record<string, unknown> };
         if (p.match) {
+          // Same match we already loaded (the host's own broadcast echo, or a
+          // duplicate delivery): resetting here would wipe the question list
+          // without retriggering the resume effect (match.id is unchanged),
+          // leaving a blank match screen. Just make sure we're in match view.
+          if (matchRef.current?.id === String(p.match.id)) {
+            setView("match");
+            return;
+          }
+          // fresh match — drop the previous match's questions/answers/score so
+          // a rematch can never render stale content or block input via a
+          // terminal myPlayer.status carried over from match N-1. countdownGoAt
+          // is preserved: it is keyed by match.id and re-anchors on its own.
+          resetMatchState();
           setMatch(
             normalizeMatch({
               ...p.match,
@@ -501,17 +621,19 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
 
   /* ------------------------------ polling --------------------------------- */
 
-  // 1s tick for the match elapsed timer (only while racing)
+  // 1s tick for the match elapsed timer (only while racing); tighter 250ms
+  // cadence while the countdown overlay is up so GO lands on time.
   useEffect(() => {
     if (view !== "match") return;
+    const interval = countdownGoAt !== null ? 250 : 1000;
     const tick = () => setNowMs(Date.now());
-    const t = window.setInterval(tick, 1000);
+    const t = window.setInterval(tick, interval);
     const t0 = window.setTimeout(tick, 0);
     return () => {
       window.clearInterval(t);
       window.clearTimeout(t0);
     };
-  }, [view]);
+  }, [view, countdownGoAt]);
 
   // Adaptive reconciliation poll: realtime is the primary delivery path.
   // Lobby stays at 10s (social freshness for joins/readies); in-match a
@@ -669,6 +791,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       setRoom(r);
       setMe(normalizeMember(raw.member as Record<string, unknown>));
       setMembers([normalizeMember(raw.member as Record<string, unknown>)]);
+      // a new room must never inherit the previous room's match state
+      resetMatchState();
       storeRoom(identity.userId, r);
       pushRecentRoom(identity.userId, r);
       setRecentRooms(loadRecentRooms(identity.userId));
@@ -698,6 +822,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       const r = normalizeRoom(raw.room as Record<string, unknown>);
       setRoom(r);
       setMe(normalizeMember(raw.member as Record<string, unknown>));
+      // drop any previous room's match state before entering this room
+      resetMatchState();
       storeRoom(identity.userId, r);
       pushRecentRoom(identity.userId, r);
       setRecentRooms(loadRecentRooms(identity.userId));
@@ -729,6 +855,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     setRoom(null);
     setMatch(null);
     setMembers([]);
+    resetMatchState();
     setView("home");
     setBusy(false);
   }
@@ -804,21 +931,10 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     setError(null);
     try {
       await mpApi(id.client, { action: "rematch", roomId: r.id });
-      // server broadcasts lobby to all members; pull authoritative state too
+      // server broadcasts lobby to all members; pull authoritative state too —
+      // refreshState transitions results→lobby and resets match-scoped state
       await refreshState();
-      setMatch(null);
-      setQuestions([]);
-      setQIndex(0);
-      setAnswerLog([]);
-      setLastPick(null);
-      setPendingPick(null);
-      setTypedDraft("");
-      setFinishedWaiting(false);
-      submittedRef.current = false;
-      resultsRecordedRef.current = false;
-      setEditingSettings(false);
-      setEditConfig(null);
-      setView("lobby");
+      enterLobby();
     } catch (e) {
       setError(apiMessage(e));
     } finally {
@@ -845,18 +961,15 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
         standings: [],
         me: null,
       });
+      // fresh match — wipe the previous match's questions/answers/score
+      // (and any rematch leftovers) before installing the new match block
+      resetMatchState();
       setMatch(m);
       setRoom((prev) =>
         prev ? { ...prev, status: "in_progress", seed: m.seed, startsAt: m.startedAt } : prev,
       );
       broadcast("match_start", { match: raw.match });
       setView("match");
-      setQIndex(0);
-      setAnswerLog([]);
-      setLastPick(null);
-      setFinishedWaiting(false);
-      submittedRef.current = false;
-      resultsRecordedRef.current = false;
       const qs = resolveMatchQuestions(m);
       setQuestions(qs);
       setQStart(Date.now());
@@ -877,6 +990,33 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       await refreshState();
     } catch (e) {
       setError(apiMessage(e));
+    }
+  }
+
+  /** Voluntary surrender — terminal for this match. Score/answers are
+   *  preserved server-side; the player stays a room member and can watch
+   *  read-only standings until the match completes. */
+  async function surrender() {
+    const id = identity;
+    const m = matchRef.current;
+    if (!id || !m) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const raw = await surrenderMatch(id.client, m.id);
+      if (raw.player) {
+        setMyPlayer(normalizeMatchPlayer(raw.player as Record<string, unknown>));
+      }
+      if (Array.isArray(raw.standings)) {
+        setStandings((raw.standings as Record<string, unknown>[]).map(normalizeMatchPlayer));
+      }
+      setSurrenderConfirm(false);
+      setFinishedWaiting(false);
+      void refreshState();
+    } catch (e) {
+      setError(apiMessage(e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -920,9 +1060,21 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     const r = roomRef.current;
     if (!m) return;
     const deck = r ? (getDeck(r.settings.deckId)?.name ?? r.settings.deckId) : "speedrun";
-    const rank = standings.findIndex((p) => p.id === myPlayer?.id);
-    const rankLabel = rank >= 0 ? `, rank #${rank + 1}` : "";
-    const text = `I scored ${score.toLocaleString()} pts${rankLabel} in a Osup Nihongo multiplayer match (${m.questionCount} questions, ${deck}).`;
+    // truthful outcome text: official rank only for finishers; DNF players
+    // share their preserved score without any placement claim.
+    const meRow = m.me ?? myPlayerRef.current;
+    const pts = (meRow?.score ?? 0).toLocaleString();
+    const ctx = `${m.questionCount} questions, ${deck}`;
+    let text: string;
+    if (meRow?.rank != null) {
+      text = `I finished #${meRow.rank} with ${pts} pts in a Osup Nihongo multiplayer match (${ctx}).`;
+    } else if (meRow?.status === "surrendered") {
+      text = `I scored ${pts} pts before surrendering in a Osup Nihongo multiplayer match (${ctx}).`;
+    } else if (meRow?.status === "forfeited") {
+      text = `I scored ${pts} pts in a Osup Nihongo multiplayer match that ended while I was still playing (${ctx}).`;
+    } else {
+      text = `I scored ${pts} pts in a Osup Nihongo multiplayer match (${ctx}).`;
+    }
     const title = "Osup Nihongo — match result";
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
@@ -961,6 +1113,50 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
   const currentQuestion = questions[qIndex] ?? null;
   const isTypeQuestion = Boolean(currentQuestion?.typePrompt);
 
+  /* ------------------------------ countdown --------------------------------
+   * 3-2-1-GO anchored to the server-authoritative match.startedAt (+3s), so
+   * every client unlocks input at (approximately) the same moment. Players
+   * who join/resume after the window skip the countdown entirely. While the
+   * countdown is up the question UI is replaced by the countdown overlay and
+   * answer() is guarded — no client-side scoring can happen before GO. */
+  const COUNTDOWN_LEAD_MS = 3000;
+  const COUNTDOWN_GO_MS = 1200;
+  const serverNowMs = nowMs + serverOffset;
+
+  useEffect(() => {
+    if (view !== "match" || !match?.startedAt) return;
+    if (countdownMatchRef.current === match.id) return;
+    const goAt = new Date(match.startedAt).getTime() + COUNTDOWN_LEAD_MS;
+    if (!Number.isFinite(goAt)) return;
+    countdownMatchRef.current = match.id;
+    // late joiners (already past the window) never see the overlay
+    if (serverNowMs < goAt) {
+      queueMicrotask(() => setCountdownGoAt(goAt));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, match?.id, match?.startedAt]);
+
+  // clear the overlay after the GO beat and restart the response clock —
+  // responseMs must measure from when input actually unlocks, not from
+  // match start, so the countdown never inflates anyone's times.
+  useEffect(() => {
+    if (countdownGoAt === null) return;
+    if (countdownGoAt - serverNowMs <= -COUNTDOWN_GO_MS) {
+      queueMicrotask(() => {
+        setCountdownGoAt(null);
+        setQStart(Date.now());
+      });
+    }
+  }, [countdownGoAt, serverNowMs]);
+
+  const countdownLabel =
+    view === "match" && countdownGoAt !== null
+      ? countdownGoAt - serverNowMs > 0
+        ? String(Math.max(1, Math.ceil((countdownGoAt - serverNowMs) / 1000)))
+        : "GO!"
+      : null;
+  const countdownActive = countdownLabel !== null;
+
   // resume into match view when room state says we're mid-match
   useEffect(() => {
     if (view !== "match" || !match || questions.length > 0) return;
@@ -979,6 +1175,12 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     const m = matchRef.current;
     const q = questionsRef.current[qIndex];
     if (!id || !m || !q || submittedRef.current) return;
+    // countdown overlay owns the screen — no submissions before GO
+    if (countdownActive) return;
+    // terminal match states (finished/surrendered/forfeited) accept no more
+    // answers — the server rejects them too; this just avoids the round trip
+    const mp = myPlayerRef.current;
+    if (mp && mp.status !== "active") return;
     submittedRef.current = true;
     // synchronous local acknowledgement — renders before the network call
     // resolves; correctness is NOT shown until the server verdict arrives.
@@ -990,6 +1192,7 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       .catch(() => {});
 
     const responseMs = Math.max(0, now - qStart);
+    const scoreBefore = myPlayerRef.current?.score ?? 0;
     const isTyped = answerText !== undefined;
     const chosen = isTyped
       ? (answerText ?? "")
@@ -1015,10 +1218,20 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
       const accepted = Array.isArray(raw.accepted)
         ? raw.accepted.filter((v): v is string => typeof v === "string")
         : null;
+      // score delta comes from the server-returned player row — never
+      // computed locally, so feedback can never disagree with standings.
+      let pointsDelta: number | null = null;
+      if (raw.player) {
+        const np = normalizeMatchPlayer(raw.player as Record<string, unknown>);
+        pointsDelta = np.score - scoreBefore;
+        setMyPlayer(np);
+      }
       setLastPick({
         correct: isCorrect,
         label: isCorrect ? answerLabel : `${chosen} → ${answerLabel}`,
         accepted,
+        points: pointsDelta,
+        responseMs,
       });
       const record: MpAnswerRecord = {
         itemId: q.itemId,
@@ -1028,9 +1241,6 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
         originDeckId: q.originDeckId,
       };
       setAnswerLog((log) => [...log, record]);
-      if (raw.player) {
-        setMyPlayer(normalizeMatchPlayer(raw.player as Record<string, unknown>));
-      }
       if (Array.isArray(raw.standings)) {
         // server also broadcasts standings post-commit — no client broadcast
         // needed; applying the response payload directly keeps us in sync.
@@ -1095,7 +1305,8 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
 
   // keyboard shortcuts: 1-4 / A-D pick an option while a question is live
   useEffect(() => {
-    if (view !== "match" || !currentQuestion || lastPick || finishedWaiting) return;
+    if (view !== "match" || !currentQuestion || lastPick || finishedWaiting || countdownActive)
+      return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
@@ -1111,15 +1322,45 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, currentQuestion, qIndex, lastPick, finishedWaiting, pendingPick, answering]);
+  }, [
+    view,
+    currentQuestion,
+    qIndex,
+    lastPick,
+    finishedWaiting,
+    pendingPick,
+    answering,
+    countdownActive,
+  ]);
 
   const score = myPlayer?.score ?? 0;
   const correctCount = myPlayer?.correct_count ?? 0;
+  const meSurrendered = myPlayer?.status === "surrendered";
+  // provisional live-board position (score order) until finalize assigns ranks
+  const myBoardPos = standings.findIndex((p) => p.id === myPlayer?.id);
+  const activeOthers = standings.filter(
+    (p) => p.status === "active" && p.id !== myPlayer?.id,
+  ).length;
+  // realtime channel → compact connection chip in the match HUD
+  const connTone =
+    channelStatus === "connected" ? "ok" : channelStatus === "denied" ? "bad" : "warn";
+  const connLabel = connTone === "ok" ? "Live" : connTone === "bad" ? "Offline" : "Reconnecting";
 
   // practice sets for the results view (completed matches only)
   const resultPractice =
     view === "results" && match?.status === "completed" ? practiceSetsFromDetail(match) : null;
   const resultMissed = resultPractice?.missed.length ?? 0;
+  // match-summary derived state — live `standings` state is fresher than the
+  // match payload's embedded copy; match.me is the server-authoritative row
+  const resultBoard = match ? (standings.length > 0 ? standings : (match.standings ?? [])) : [];
+  const resultMe = match?.me ?? myPlayer;
+  const resultOutcome = match ? matchOutcome(resultMe, resultBoard, match.status) : null;
+  const resultHasReview = Boolean(match?.review && match.review.length > 0);
+  const resultHasPerf = reviewHasTiming(match?.review);
+
+  // lobby readiness summary — members who left don't count toward either side
+  const lobbyMembers = members.filter((m) => m.status !== "left");
+  const readyCount = lobbyMembers.filter((m) => m.isReady).length;
 
   function startPractice(which: "missed" | "all") {
     if (!resultPractice?.deckId) return;
@@ -1509,6 +1750,10 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                     </p>
                   );
                 })()}
+                <p className="lobby-hint">
+                  {readyCount} of {lobbyMembers.length} ready · game settings carry over to the next
+                  match — the host can change them between matches.
+                </p>
                 {me?.role === "host" && editingSettings && editConfig && (
                   <div className="mp-config-edit">
                     <MpConfigFields value={editConfig} onChange={setEditConfig} disabled={busy} />
@@ -1585,11 +1830,6 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                       <Play size={16} aria-hidden="true" /> Start match
                     </button>
                   )}
-                  {me?.role === "host" && (
-                    <button type="button" className="btn-ghost tactile" onClick={endMatch}>
-                      End room
-                    </button>
-                  )}
                   <button
                     type="button"
                     className="btn-ghost tactile"
@@ -1611,6 +1851,9 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                 </p>
                 {members.length < 2 && me?.role === "host" && (
                   <p className="lobby-hint">Waiting for at least one more player…</p>
+                )}
+                {me && me.role !== "host" && (
+                  <p className="lobby-hint">Waiting for the host to start the match.</p>
                 )}
                 {room.settings.requireReady === true &&
                   members.some((m) => m.status !== "left" && !m.isReady) && (
@@ -1635,192 +1878,415 @@ export function MultiplayerScreen({ dispatch, auth, onMpAnswers }: MultiplayerSc
                     {formatElapsed(nowMs + serverOffset - new Date(match.startedAt).getTime())}
                   </span>
                 )}
+                <span className={`mp-conn mp-conn--${connTone}`} role="status">
+                  <span className="mp-conn__dot" aria-hidden="true" />
+                  {connLabel}
+                </span>
                 {finishedWaiting && (
                   <span className="mp-finished">Finished — waiting for others</span>
                 )}
               </div>
-              {!finishedWaiting && currentQuestion && !lastPick && (
-                <div className="mp-question">
-                  <p className="mp-question__prompt font-kana">{currentQuestion.prompt}</p>
-                  {currentQuestion.promptHint && (
-                    <p className="mp-question__hint">{currentQuestion.promptHint}</p>
-                  )}
-                  {isTypeQuestion ? (
-                    <form
-                      className="mp-type-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        submitTypedAnswer();
-                      }}
-                    >
-                      <label className="mp-field">
-                        <span className="sr-only">{currentQuestion.typePrompt}</span>
-                        <input
-                          value={typedDraft}
-                          onChange={(e) => setTypedDraft(e.target.value)}
-                          placeholder={currentQuestion.typePrompt ?? "romaji"}
-                          autoComplete="off"
-                          autoCapitalize="off"
-                          autoCorrect="off"
-                          spellCheck={false}
-                          maxLength={100}
-                          disabled={answering || pendingPick !== null}
-                          autoFocus
-                        />
-                      </label>
-                      <button
-                        type="submit"
-                        className="btn-primary tactile"
-                        disabled={
-                          answering || pendingPick !== null || typedDraft.trim().length === 0
-                        }
-                      >
-                        {pendingPick ? "Checking…" : "Answer"}
-                      </button>
-                    </form>
-                  ) : (
-                    <div className="mp-options" aria-busy={pendingPick !== null}>
-                      {currentQuestion.options.map((opt, i) => {
-                        const isPending =
-                          pendingPick?.qi === qIndex && pendingPick.optionIndex === i;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            className={`mp-option tactile${isPending ? " mp-option--pending" : ""}`}
-                            onClick={() => void answer(i, Date.now())}
-                            disabled={answering || pendingPick !== null}
-                            aria-pressed={isPending}
-                          >
-                            <span className="mp-option__text">{opt}</span>
-                            {isPending && (
-                              <span className="mp-option__checking" aria-hidden="true">
-                                Checking…
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {pendingPick && (
-                    <p className="mp-pending" role="status">
-                      Checking your answer…
-                    </p>
-                  )}
-                  <p className="mp-keys-hint">
-                    {isTypeQuestion ? "Type romaji, Enter to answer" : "Keys 1–4 / A–D answer"}
+              {countdownActive && !finishedWaiting && !meSurrendered && (
+                <div className="mp-countdown" role="status" aria-live="assertive">
+                  <span key={countdownLabel} className="mp-countdown__num">
+                    {countdownLabel}
+                  </span>
+                  <p className="mp-countdown__sub">
+                    {countdownLabel === "GO!" ? "Here we go!" : "Get ready…"}
                   </p>
                 </div>
               )}
+              {!countdownActive &&
+                !finishedWaiting &&
+                !meSurrendered &&
+                currentQuestion &&
+                !lastPick && (
+                  <div className="mp-question">
+                    <p className="mp-question__prompt font-kana">{currentQuestion.prompt}</p>
+                    {currentQuestion.promptHint && (
+                      <p className="mp-question__hint">{currentQuestion.promptHint}</p>
+                    )}
+                    {isTypeQuestion ? (
+                      <form
+                        className="mp-type-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          submitTypedAnswer();
+                        }}
+                      >
+                        <label className="mp-field">
+                          <span className="sr-only">{currentQuestion.typePrompt}</span>
+                          <input
+                            value={typedDraft}
+                            onChange={(e) => setTypedDraft(e.target.value)}
+                            placeholder={currentQuestion.typePrompt ?? "romaji"}
+                            autoComplete="off"
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            enterKeyHint="go"
+                            maxLength={100}
+                            disabled={answering || pendingPick !== null}
+                            autoFocus
+                          />
+                        </label>
+                        <button
+                          type="submit"
+                          className="btn-primary tactile"
+                          disabled={
+                            answering || pendingPick !== null || typedDraft.trim().length === 0
+                          }
+                        >
+                          {pendingPick ? "Checking…" : "Answer"}
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="mp-options" aria-busy={pendingPick !== null}>
+                        {currentQuestion.options.map((opt, i) => {
+                          const isPending =
+                            pendingPick?.qi === qIndex && pendingPick.optionIndex === i;
+                          return (
+                            <button
+                              key={i}
+                              type="button"
+                              className={`mp-option tactile${isPending ? " mp-option--pending" : ""}`}
+                              onClick={() => void answer(i, Date.now())}
+                              disabled={answering || pendingPick !== null}
+                              aria-pressed={isPending}
+                            >
+                              <span className="mp-option__text">{opt}</span>
+                              {isPending && (
+                                <span className="mp-option__checking" aria-hidden="true">
+                                  Checking…
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {pendingPick && (
+                      <p className="mp-pending" role="status">
+                        Checking your answer…
+                      </p>
+                    )}
+                    <p className="mp-keys-hint">
+                      {isTypeQuestion ? "Type romaji, Enter to answer" : "Keys 1–4 / A–D answer"}
+                    </p>
+                  </div>
+                )}
               {lastPick && currentQuestion && (
                 <div className="mp-feedback" role="status">
                   <strong className={lastPick.correct ? "mp-correct" : "mp-wrong"}>
                     {lastPick.correct ? "Correct!" : "Not quite"}
                   </strong>
                   <span>{lastPick.label}</span>
+                  {lastPick.points != null && (
+                    <span className="mp-feedback__meta">
+                      {lastPick.points > 0 ? `+${lastPick.points} pts` : "+0 pts"}
+                      {lastPick.responseMs != null &&
+                        ` · ${(lastPick.responseMs / 1000).toFixed(1)}s`}
+                    </span>
+                  )}
                   {lastPick.accepted && lastPick.accepted.length > 1 && (
                     <span className="mp-accepted">Accepted: {lastPick.accepted.join(", ")}</span>
                   )}
                 </div>
               )}
               {finishedWaiting && (
-                <div className="mp-question">
-                  <p className="mp-question__prompt">Nice work — {score.toLocaleString()} pts</p>
-                  <p className="lobby-hint">Results appear when everyone finishes.</p>
+                <div className="mp-question mp-finished-panel">
+                  <p className="mp-question__prompt">You&rsquo;re finished!</p>
+                  <p className="mp-finished__score">
+                    {score.toLocaleString()} pts · {correctCount} correct ·{" "}
+                    {myPlayer?.answered_count ?? 0}/{match.questionCount} answered
+                  </p>
+                  <p className="lobby-hint">
+                    {myBoardPos >= 0
+                      ? `Provisional #${myBoardPos + 1} — official placement is set when the match ends.`
+                      : "Results appear when everyone finishes."}
+                    {activeOthers > 0 &&
+                      ` Waiting for ${activeOthers} more player${activeOthers === 1 ? "" : "s"}.`}
+                  </p>
                 </div>
               )}
-              <aside className="mp-standings" aria-label="Live standings">
-                <h2>Standings</h2>
-                <ol>
-                  {standings.map((p, i) => (
-                    <li key={p.id} className={p.id === myPlayer?.id ? "is-self" : ""}>
-                      <span>
-                        {i + 1}. {p.displayName ?? p.display_name}
-                        {answeringNames.includes(p.displayName ?? p.display_name ?? "") && (
-                          <em className="mp-answering" title="answering…">
-                            {" "}
-                            · locked in
-                          </em>
-                        )}
-                      </span>
-                      <span className="mp-standing__meta">
-                        {p.score.toLocaleString()} pts · {p.answered_count ?? 0}/
-                        {match.questionCount}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </aside>
-            </section>
-          )}
-
-          {view === "results" && match && (
-            <section className="mp-results">
-              <h2>{match.status === "completed" ? "Match results" : "Match ended"}</h2>
-              <MpStandingsList
-                standings={standings.length > 0 ? standings : (match.standings ?? [])}
-                meId={myPlayer?.id}
-              />
-              {match.review && <MpQuestionReview review={match.review} />}
-              {resultPractice?.deckId && resultPractice.all.length > 0 && (
-                <div className="mp-practice-cta">
-                  {resultMissed > 0 ? (
-                    <button
-                      type="button"
-                      className="btn-primary tactile"
-                      onClick={() => startPractice("missed")}
-                    >
-                      <GraduationCap size={16} aria-hidden="true" /> Practice {resultMissed} missed
-                      question{resultMissed === 1 ? "" : "s"}
-                    </button>
-                  ) : (
-                    <p className="mp-hist-perfect">Clean sweep — no missed questions.</p>
-                  )}
-                  {resultPractice.all.length > resultMissed && (
+              {meSurrendered && (
+                <div className="mp-question">
+                  <p className="mp-question__prompt">You surrendered this match.</p>
+                  <p className="lobby-hint">
+                    {score.toLocaleString()} pts · {correctCount} correct ·{" "}
+                    {myPlayer?.answered_count ?? 0}/{match.questionCount} answered. Your score and
+                    answers are kept — standings below are read-only.
+                  </p>
+                  <div className="mp-footer">
+                    {match.status === "completed" && (
+                      <button
+                        type="button"
+                        className="btn-primary tactile"
+                        onClick={() => setView("results")}
+                      >
+                        View results
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary tactile"
-                      onClick={() => startPractice("all")}
+                      onClick={() => openRoomHistory(room.id)}
                     >
-                      Review all {resultPractice.all.length} questions
+                      <History size={16} aria-hidden="true" /> Room history
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary tactile"
+                      onClick={leaveRoom}
+                      disabled={busy}
+                    >
+                      <LogOut size={16} aria-hidden="true" /> Leave room
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!finishedWaiting && !meSurrendered && myPlayer?.status === "active" && (
+                <div className="mp-surrender">
+                  {surrenderConfirm ? (
+                    <div
+                      className="mp-surrender__confirm"
+                      role="alertdialog"
+                      aria-label="Confirm surrender"
+                    >
+                      <span>
+                        Surrender? Your score is kept, but you can&rsquo;t earn a placement.
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-primary tactile"
+                        onClick={() => void surrender()}
+                        disabled={busy}
+                      >
+                        Yes, surrender
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost tactile"
+                        onClick={() => setSurrenderConfirm(false)}
+                        disabled={busy}
+                      >
+                        Keep playing
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-ghost tactile"
+                      onClick={() => setSurrenderConfirm(true)}
+                    >
+                      Surrender match
                     </button>
                   )}
                 </div>
               )}
-              <div className="mp-footer">
-                <button
-                  type="button"
-                  className="btn-primary tactile"
-                  onClick={() => void shareResult()}
-                >
-                  <Share2 size={16} aria-hidden="true" />{" "}
-                  {resultCopied ? "Copied!" : "Share result"}
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary tactile"
-                  onClick={() => void playAgain()}
-                  disabled={busy}
-                >
-                  <RotateCcw size={16} aria-hidden="true" /> Play again
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary tactile"
-                  onClick={leaveRoom}
-                  disabled={busy}
-                >
-                  Leave room
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary tactile"
-                  onClick={() => dispatch({ type: "exitToLobby" })}
-                >
-                  Back to lobby
-                </button>
-              </div>
+              {me?.role === "host" && match.status === "in_progress" && (
+                <div className="mp-surrender">
+                  {endMatchConfirm ? (
+                    <div
+                      className="mp-surrender__confirm"
+                      role="alertdialog"
+                      aria-label="Confirm end match"
+                    >
+                      <span>
+                        End the match for everyone? Players still active are marked did not
+                        finish.
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-primary tactile"
+                        onClick={() => {
+                          setEndMatchConfirm(false);
+                          void endMatch();
+                        }}
+                        disabled={busy}
+                      >
+                        Yes, end match
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost tactile"
+                        onClick={() => setEndMatchConfirm(false)}
+                        disabled={busy}
+                      >
+                        Keep playing
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-ghost tactile"
+                      onClick={() => setEndMatchConfirm(true)}
+                    >
+                      End match
+                    </button>
+                  )}
+                </div>
+              )}
+              <MpLiveStandings
+                standings={standings}
+                meId={myPlayer?.id}
+                questionCount={match.questionCount}
+                answeringNames={answeringNames}
+                collapsible={!finishedWaiting && !meSurrendered}
+              />
+            </section>
+          )}
+
+          {view === "results" && match && resultOutcome && (
+            <section className="mp-results">
+              <header className="mp-results__head">
+                <p className="eyebrow">
+                  Match summary{room ? ` · ${room.name}` : ""}
+                  {match.matchIndex != null ? ` · #${match.matchIndex}` : ""}
+                </p>
+                <h1 className={`mp-results__title mp-results__title--${resultOutcome.tone}`}>
+                  {resultOutcome.title}
+                </h1>
+                <p className="lede">
+                  {(resultMe?.score ?? score).toLocaleString()} pts ·{" "}
+                  {resultMe?.correct_count ?? correctCount} correct ·{" "}
+                  {resultMe?.answered_count ?? 0}/{match.questionCount} answered
+                </p>
+              </header>
+
+              <nav className="mp-results__nav" aria-label="Match summary sections">
+                <a className="mp-hist-chip" href="#mp-res-overview">
+                  Overview
+                </a>
+                <a className="mp-hist-chip" href="#mp-res-standings">
+                  Standings
+                </a>
+                {resultHasPerf && (
+                  <a className="mp-hist-chip" href="#mp-res-performance">
+                    Performance
+                  </a>
+                )}
+                {resultHasReview && (
+                  <a className="mp-hist-chip" href="#mp-res-review">
+                    Learning review
+                  </a>
+                )}
+                <a className="mp-hist-chip" href="#mp-res-room">
+                  Room &amp; match
+                </a>
+              </nav>
+
+              <section className="mp-results__overview" id="mp-res-overview">
+                <h2 className="mp-results__section-title">Overview</h2>
+                <MpResultsOverview
+                  me={resultMe}
+                  match={match}
+                  roomName={room?.name}
+                  playerCount={resultBoard.length}
+                />
+                {resultMe &&
+                  (resultMe.status === "surrendered" || resultMe.status === "forfeited") && (
+                    <p className="mp-results__note">
+                      {resultMe.status === "surrendered"
+                        ? "Surrendering ends your run early — your score and answers still count toward your learning progress. The review and practice below cover what you submitted."
+                        : "This match ended while you were still playing — your score and answers are preserved."}
+                    </p>
+                  )}
+              </section>
+
+              <aside className="mp-results__standings" id="mp-res-standings">
+                <MpResultsStandings standings={resultBoard} />
+              </aside>
+
+              {resultHasPerf && (
+                <section className="mp-results__performance" id="mp-res-performance">
+                  <h2 className="mp-results__section-title">Performance</h2>
+                  <MpResultsPerformance review={match.review} />
+                </section>
+              )}
+
+              {resultHasReview && match.review && (
+                <section className="mp-results__review" id="mp-res-review">
+                  <h2 className="mp-results__section-title">Learning review</h2>
+                  <MpQuestionReview review={match.review} />
+                </section>
+              )}
+
+              {resultPractice?.deckId && resultPractice.all.length > 0 && (
+                <section className="mp-results__practice" aria-label="Practice this match">
+                  <div className="mp-practice-cta">
+                    {resultMissed > 0 ? (
+                      <button
+                        type="button"
+                        className="btn-primary tactile"
+                        onClick={() => startPractice("missed")}
+                      >
+                        <GraduationCap size={16} aria-hidden="true" /> Practice {resultMissed}{" "}
+                        missed question{resultMissed === 1 ? "" : "s"}
+                      </button>
+                    ) : (
+                      <p className="mp-hist-perfect">Clean sweep — no missed questions.</p>
+                    )}
+                    {resultPractice.all.length > resultMissed && (
+                      <button
+                        type="button"
+                        className="btn-secondary tactile"
+                        onClick={() => startPractice("all")}
+                      >
+                        Review all {resultPractice.all.length} questions
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              <section className="mp-results__room" id="mp-res-room">
+                <h2 className="mp-results__section-title">Room &amp; match</h2>
+                <div className="mp-footer">
+                  <button
+                    type="button"
+                    className="btn-primary tactile"
+                    onClick={() => void shareResult()}
+                  >
+                    <Share2 size={16} aria-hidden="true" />{" "}
+                    {resultCopied ? "Copied!" : "Share result"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary tactile"
+                    onClick={() => void playAgain()}
+                    disabled={busy}
+                  >
+                    <RotateCcw size={16} aria-hidden="true" /> Play again
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary tactile"
+                    onClick={() => openRoomHistory(room.id)}
+                  >
+                    <History size={16} aria-hidden="true" /> Room history
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary tactile"
+                    onClick={leaveRoom}
+                    disabled={busy}
+                  >
+                    Leave room
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary tactile"
+                    onClick={() => dispatch({ type: "exitToLobby" })}
+                  >
+                    Back to lobby
+                  </button>
+                </div>
+                <p className="lobby-hint">
+                  Play again starts a fresh match in this room — settings carry over (the host can
+                  adjust them in the lobby) and every match is saved separately in Match history.
+                </p>
+              </section>
             </section>
           )}
         </>
