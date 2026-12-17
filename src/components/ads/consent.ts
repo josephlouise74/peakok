@@ -1,4 +1,5 @@
 export const CONSENT_KEY = "pekok-consent-v1";
+export const NOTICE_DISMISSED_KEY = "pekok-notice-dismissed-v1";
 export const CONSENT_EVENT = "pekok:consent-change";
 
 export type ConsentChoice = "granted" | "denied";
@@ -20,6 +21,23 @@ export function setConsent(choice: ConsentChoice): void {
     // storage unavailable (private mode) — consent still applies for this session
   }
   window.dispatchEvent(new Event(CONSENT_EVENT));
+}
+
+export function isNoticeDismissed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(NOTICE_DISMISSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function dismissNotice(): void {
+  try {
+    window.localStorage.setItem(NOTICE_DISMISSED_KEY, "true");
+  } catch {
+    // storage unavailable (private mode)
+  }
 }
 
 /** useSyncExternalStore subscription for consent changes (same-tab event + cross-tab storage). */
