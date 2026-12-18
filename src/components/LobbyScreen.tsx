@@ -17,7 +17,7 @@ const MODE_LABELS: Record<string, string> = {
 
 function deckTotal(deckId: DeckId): number {
   // mastery denominator = quiz-eligible entries with the full set
-  return getDeckEntries(deckId, true).filter((e) => !("quiz" in e) || e.quiz).length;
+  return getDeckEntries(deckId).filter((e) => !("quiz" in e) || e.quiz).length;
 }
 
 function bestScoreFor(save: SaveData, deckId: DeckId): number {
@@ -52,7 +52,13 @@ export function LobbyScreen({ dispatch, save }: LobbyScreenProps) {
               type="button"
               className="deck-card"
               style={{ ["--deck-color" as string]: `var(${deck.colorToken})` }}
-              onClick={() => dispatch({ type: "openDeck", deckId: deck.id })}
+              onClick={() =>
+                dispatch(
+                  deck.id === "kanji-n5"
+                    ? { type: "navigate", screen: "jlptN5" }
+                    : { type: "openDeck", deckId: deck.id },
+                )
+              }
             >
               <span className="deck-card__native font-kana">{deck.nativeName}</span>
               <span className="deck-card__name">{deck.name}</span>

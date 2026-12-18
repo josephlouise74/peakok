@@ -127,5 +127,21 @@ export function mergeSaveData(a: SaveData, b: SaveData, prefer: "a" | "b"): Save
     learnPrefs: pref.learnPrefs,
     kanaMastery: mergeKanaMap(pref.kanaMastery, other.kanaMastery),
     vocabMastery: mergeKanaMap(pref.vocabMastery, other.vocabMastery),
+    kanaTypes: pref.kanaTypes,
+    reviewSchedule: mergeReviewSchedule(pref.reviewSchedule, other.reviewSchedule),
   };
+}
+
+/** Per-key merge: the record with the later lastReviewedAt wins, so the
+ *  most recent grading on either side survives a merge. */
+function mergeReviewSchedule(
+  a: SaveData["reviewSchedule"],
+  b: SaveData["reviewSchedule"],
+): SaveData["reviewSchedule"] {
+  const out = { ...a };
+  for (const [key, recB] of Object.entries(b)) {
+    const recA = out[key];
+    if (!recA || recB.lastReviewedAt > recA.lastReviewedAt) out[key] = recB;
+  }
+  return out;
 }

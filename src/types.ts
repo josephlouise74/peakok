@@ -32,7 +32,8 @@ export type Screen =
   | "mpMistakes"
   | "admin"
   | "adminUser"
-  | "adminSession";
+  | "adminSession"
+  | "jlptN5";
 export type ThemePref = "light" | "dark" | "system";
 export type PackSize = 10 | 20 | 25;
 export type SurvivalPoolChoice = "currentPack" | "allUnlocked" | "custom" | "weak" | "mySet";
@@ -52,9 +53,13 @@ export interface CustomStudySet {
 export type LearnSessionSize = 15 | 30 | 50 | "all";
 
 export type FlashcardDeckId = DeckId | "mixed";
-export type FlashcardPoolFilter = "all" | "unmastered" | "weak" | "custom";
+export type FlashcardPoolFilter = "all" | "unmastered" | "weak" | "custom" | "due";
 export type FlashcardSessionSize = 10 | 20 | "all";
 export type FlashcardChallengeMode = "flip" | "type";
+/** Which side of the card is asked first. "standard" = item → answer
+ *  (kana→romaji, kanji→meaning/reading); "reverse" = answer → item
+ *  (romaji→kana, meaning/reading→kanji); "mixed" alternates per card. */
+export type FlashcardDirection = "standard" | "reverse" | "mixed";
 export type LearnCardOrder = "shuffled" | "inOrder";
 
 export interface LearnPrefs {
@@ -72,9 +77,13 @@ export interface FlashcardConfig {
   questionKind: PackQuizKind | null;
   /** "flip" = free flip + self-grade; "type" = type-to-check gate */
   challengeMode: FlashcardChallengeMode;
+  /** card direction: standard/reverse/mixed (kana decks and kanji) */
+  direction: FlashcardDirection;
   sessionSize: FlashcardSessionSize;
   /** speak the card's pronunciation when the back face is revealed */
   autoSpeak: boolean;
+  /** restrict the round to these itemIds (missed-card review); null = off */
+  itemIds: readonly string[] | null;
 }
 
 /** Back-face payload for flashcard questions — the full reference data a
@@ -90,6 +99,11 @@ export interface FlashcardCardData {
   example?: KanjiExample;
   /** kanji category label, e.g. "Numbers" */
   category?: string;
+  /** large glyph rendered on the back face — the kanji character or the
+   *  kana glyph being recalled (reverse-direction cards) */
+  answerGlyph?: string;
+  /** extra context line on the back, e.g. reading-variation disclaimer */
+  answerNote?: string;
 }
 
 export interface SurvivalPrefs {
@@ -145,8 +159,29 @@ export interface KanaItemMastery {
   lastSeen: number;
 }
 
+/** Leitner-style review schedule for one flashcard item, persisted in
+ *  SaveData.reviewSchedule. `stage` indexes SRS_INTERVALS_DAYS; a wrong
+ *  grade resets stage to 0 and counts a lapse. */
+export interface ReviewRecord {
+  stage: number;
+  intervalDays: number;
+  /** epoch ms when this card next becomes due */
+  dueAt: number;
+  lastReviewedAt: number;
+  reviews: number;
+  lapses: number;
+}
+
 export type KanaScript = "hiragana" | "katakana";
-export type KanaType = "basic" | "dakuten" | "handakuten" | "yoon" | "study-only";
+export type KanaType =
+  | "basic"
+  | "dakuten"
+  | "handakuten"
+  | "yoon"
+  | "extended"
+  | "study-only";
+/** Quiz-eligible kana categories — "study-only" entries are never pooled. */
+export type KanaPoolType = Exclude<KanaType, "study-only">;
 export type KanaRow = "a" | "ka" | "sa" | "ta" | "na" | "ha" | "ma" | "ya" | "ra" | "wa" | "n";
 
 export interface KanaEntry {
@@ -275,6 +310,11 @@ export interface QuizQuestion {
   freeTextCanonical?: string;
   /** flashcard questions: back-face payload (readings/meanings/example) */
   card?: FlashcardCardData;
+  /** flashcard questions: stable SRS learning objective (e.g. "meaning",
+   *  "reading", "recognition", "production", "production-meaning") — keys
+   *  the Leitner record as `${deckId}:${itemId}:${objective}` so distinct
+   *  recall skills keep independent schedules */
+  objective?: string;
 }
 
 export interface AnswerRecord {
@@ -287,6 +327,8 @@ export interface AnswerRecord {
   kind?: QuestionKind;
   /** deck the card belongs to (mixed flashcard sessions) */
   originDeckId?: DeckId;
+  /** SRS learning objective copied from the question (flashcard rounds) */
+  objective?: string;
 }
 
 export interface AppState {
@@ -296,7 +338,8 @@ export interface AppState {
   challenge: KanjiChallenge | null;
   /** what a listening question asks for: meaning or romaji options */
   listenKind: "meaning" | "reading";
-  includeDakuten: boolean;
+  /** kana decks: which character categories feed study/quizzes */
+  kanaTypes: readonly KanaPoolType[];
   studyFilter: string | null;
   /** when set, study screen shows only these item ids (e.g. missed items) */
   studyIds: readonly string[] | null;
@@ -354,11 +397,14 @@ export interface AppState {
   /** flashcard session: last setup configuration */
   flashcardConfig: FlashcardConfig | null;
   /** where flashcardSetup was opened from (for back navigation) */
-  flashcardFrom: "lobby" | "deck" | null;
+  flashcardFrom: "lobby" | "deck" | "jlpt" | null;
   /** per-kana mastery (romaji recall), keyed by KanaEntry.id */
   kanaMastery: Record<string, KanaItemMastery>;
   /** per-word mastery for the opposite-words deck, keyed by entry.id */
   vocabMastery: Record<string, KanaItemMastery>;
+  /** Leitner review schedule mirror of SaveData.reviewSchedule — read by
+   *  the "due" flashcard pool filter; written via the save blob */
+  reviewSchedule: Record<string, ReviewRecord>;
   /** session record being viewed on the session-detail screen */
   historySessionId: string | null;
   /** cloud user id selected on the admin users table */
@@ -389,6 +435,11 @@ export interface SaveData {
   kanaMastery: Record<string, KanaItemMastery>;
   /** per-word mastery for the opposite-words deck, keyed by entry.id */
   vocabMastery: Record<string, KanaItemMastery>;
+  /** kana pool categories the learner last selected (persisted pref) */
+  kanaTypes: KanaPoolType[];
+  /** Leitner review schedule for flashcard items, keyed by
+   *  `${deckId}:${itemId}` (see src/game/srs.ts) */
+  reviewSchedule: Record<string, ReviewRecord>;
 }
 
 export type AppAction =
@@ -398,7 +449,7 @@ export type AppAction =
   | { type: "selectMode"; mode: GameMode }
   | { type: "selectChallenge"; challenge: KanjiChallenge }
   | { type: "setListenKind"; kind: "meaning" | "reading" }
-  | { type: "setDakuten"; include: boolean }
+  | { type: "setKanaTypes"; types: readonly KanaPoolType[] }
   | { type: "setStudyFilter"; filter: string | null }
   | { type: "openMissedStudy" }
   | { type: "selectEntry"; id: string | null }
@@ -430,7 +481,11 @@ export type AppAction =
   | { type: "startCustomLearn"; now: number; ids?: readonly string[] }
   | { type: "startCustomSetQuiz"; kind: PackQuizKind; now: number }
   | { type: "updateLearnPref"; patch: Partial<LearnPrefs> }
-  | { type: "openFlashcardSetup"; from: "lobby" | "deck" }
+  | {
+      type: "openFlashcardSetup";
+      from: "lobby" | "deck" | "jlpt";
+      deckId?: FlashcardDeckId;
+    }
   | { type: "updateFlashcardPref"; patch: Partial<FlashcardConfig> }
   | { type: "startFlashcards"; now: number }
   | {
@@ -441,7 +496,15 @@ export type AppAction =
     }
   | { type: "gradeFlashcard"; correct: boolean; now: number }
   | { type: "submitRecallText"; value: string; now: number }
-  | { type: "markMastery"; itemId: string; kind: QuestionKind; correct: boolean }
+  | {
+      type: "markMastery";
+      itemId: string;
+      kind: QuestionKind;
+      correct: boolean;
+      /** explicit SRS objective; omitted = guided exposure (no schedule write) */
+      objective?: string;
+    }
+  | { type: "reviewMissedFlashcards"; now: number }
   | { type: "timeout"; now: number }
   | { type: "syncSave"; save: SaveData }
   | { type: "openSession"; sessionId: string }

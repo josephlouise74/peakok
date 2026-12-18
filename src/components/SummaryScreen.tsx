@@ -159,6 +159,15 @@ export function SummaryScreen({ state, dispatch, save }: SummaryScreenProps) {
         >
           <RotateCcw size={18} aria-hidden="true" /> Play again
         </button>
+        {isFlashcards && state.mistakes.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary tactile"
+            onClick={() => dispatch({ type: "reviewMissedFlashcards", now: Date.now() })}
+          >
+            <RotateCcw size={18} aria-hidden="true" /> Review missed cards
+          </button>
+        )}
         {state.deckId ? (
           <button
             type="button"

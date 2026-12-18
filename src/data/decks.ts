@@ -9,6 +9,8 @@ import type {
   DeckId,
   DeckEntry,
   KanaEntry,
+  KanaPoolType,
+  KanaType,
   KanjiChallenge,
   KanjiN5Entry,
   KanjiReading,
@@ -29,13 +31,112 @@ export const SPEEDRUN_QUESTION_COUNT: Record<DeckId, number> = {
 export const SURVIVAL_TARGET_CORRECT = 15;
 export const SURVIVAL_MAX_LIVES = 3;
 
+/** Every quiz-eligible kana category, in canonical order. */
+export const ALL_KANA_TYPES: readonly KanaPoolType[] = [
+  "basic",
+  "dakuten",
+  "handakuten",
+  "yoon",
+  "extended",
+];
+
+const KANA_POOL_TYPE_SET = new Set<string>(ALL_KANA_TYPES);
+
+/** Deduped, ordered list of valid pool types; empty input → ALL_KANA_TYPES
+ *  (an empty selection is never a valid pool). */
+export function sanitizeKanaTypes(raw: unknown): KanaPoolType[] {
+  if (!Array.isArray(raw)) return [...ALL_KANA_TYPES];
+  const seen = new Set<KanaPoolType>();
+  for (const value of raw) {
+    if (typeof value === "string" && KANA_POOL_TYPE_SET.has(value)) {
+      seen.add(value as KanaPoolType);
+    }
+  }
+  if (seen.size === 0) return [...ALL_KANA_TYPES];
+  return ALL_KANA_TYPES.filter((type) => seen.has(type));
+}
+
+/** UI-level quiz-pool groups: the learner toggles whole groups, each of
+ *  which maps to one or more KanaType values. "dakuten" bundles
+ *  dakuten+handakuten; "extended" bundles yōon contracted sounds and the
+ *  foreign-loanword extended kana. */
+export interface KanaPoolGroup {
+  id: "basic" | "dakuten" | "extended";
+  label: string;
+  types: readonly KanaPoolType[];
+}
+
+export const KANA_POOL_GROUPS: readonly KanaPoolGroup[] = [
+  { id: "basic", label: "Basic", types: ["basic"] },
+  { id: "dakuten", label: "Dakuten", types: ["dakuten", "handakuten"] },
+  { id: "extended", label: "Yōon & extended", types: ["yoon", "extended"] },
+];
+
+/** Group ids implied by a flat type selection (a group is "on" when every
+ *  one of its types is selected). */
+export function kanaPoolGroupsForTypes(types: readonly KanaPoolType[]): Set<KanaPoolGroup["id"]> {
+  const selected = new Set(types);
+  const groups = new Set<KanaPoolGroup["id"]>();
+  for (const group of KANA_POOL_GROUPS) {
+    if (group.types.every((type) => selected.has(type))) groups.add(group.id);
+  }
+  return groups;
+}
+
+/** Flatten group ids into the deduped type list getDeckEntries expects. */
+export function kanaTypesForGroups(groups: readonly KanaPoolGroup["id"][]): KanaPoolType[] {
+  const wanted = new Set(groups);
+  const out = new Set<KanaPoolType>();
+  for (const group of KANA_POOL_GROUPS) {
+    if (wanted.has(group.id)) for (const type of group.types) out.add(type);
+  }
+  return ALL_KANA_TYPES.filter((type) => out.has(type));
+}
+
+export function isKanaDeckId(deckId: DeckId): boolean {
+  return deckId === "hiragana" || deckId === "katakana";
+}
+
+/** Quiz-eligible kana entries for a deck restricted to the given pool types. */
+export function kanaEntriesForTypes(
+  deckId: DeckId,
+  types: readonly KanaPoolType[],
+): readonly KanaEntry[] {
+  if (!isKanaDeckId(deckId)) return [];
+  const entries = deckId === "hiragana" ? HIRAGANA_ENTRIES : KATAKANA_ENTRIES;
+  const wanted = new Set<KanaType>(types);
+  return entries.filter((entry) => entry.quiz && wanted.has(entry.type));
+}
+
+/** Per-group quiz counts for the pool selector badges. */
+export function kanaGroupCounts(deckId: DeckId): Record<KanaPoolGroup["id"], number> {
+  const entries = isKanaDeckId(deckId)
+    ? deckId === "hiragana"
+      ? HIRAGANA_ENTRIES
+      : KATAKANA_ENTRIES
+    : [];
+  const counts = { basic: 0, dakuten: 0, extended: 0 };
+  for (const entry of entries) {
+    if (!entry.quiz) continue;
+    for (const group of KANA_POOL_GROUPS) {
+      if ((group.types as readonly KanaType[]).includes(entry.type)) counts[group.id] += 1;
+    }
+  }
+  return counts;
+}
+
+/** Number of quiz-eligible entries in the current pool selection. */
+export function kanaPoolCount(deckId: DeckId, types: readonly KanaPoolType[]): number {
+  return isKanaDeckId(deckId) ? kanaEntriesForTypes(deckId, types).length : 0;
+}
+
 export const DECKS: readonly Deck[] = [
   {
     id: "hiragana",
     name: "Hiragana",
     nativeName: "ひらがな",
-    count: 107,
-    quizCount: 107,
+    count: 112,
+    quizCount: 112,
     colorToken: "--deck-hiragana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -45,8 +146,8 @@ export const DECKS: readonly Deck[] = [
     id: "katakana",
     name: "Katakana",
     nativeName: "カタカナ",
-    count: 108,
-    quizCount: 107,
+    count: 150,
+    quizCount: 149,
     colorToken: "--deck-katakana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -82,18 +183,18 @@ export function getDeck(deckId: DeckId): Deck {
   return deck;
 }
 
-/** Study entries for a deck. Kana decks filter to quiz-eligible entries;
- *  includeDakuten=false keeps only the 46 basic gojuon. */
-export function getDeckEntries(deckId: DeckId, includeDakuten: boolean): readonly DeckEntry[] {
+/** Study entries for a deck. Kana decks return quiz-eligible entries whose
+ *  type is in `kanaTypes` (pass ALL_KANA_TYPES for the full set). Non-kana
+ *  decks ignore the pool selection. */
+export function getDeckEntries(
+  deckId: DeckId,
+  kanaTypes: readonly KanaPoolType[] = ALL_KANA_TYPES,
+): readonly DeckEntry[] {
   switch (deckId) {
     case "hiragana":
-      return includeDakuten
-        ? HIRAGANA_ENTRIES.filter((entry) => entry.quiz)
-        : HIRAGANA_ENTRIES.filter((entry) => entry.type === "basic");
+      return kanaEntriesForTypes(deckId, kanaTypes);
     case "katakana":
-      return includeDakuten
-        ? KATAKANA_ENTRIES.filter((entry) => entry.quiz)
-        : KATAKANA_ENTRIES.filter((entry) => entry.type === "basic");
+      return kanaEntriesForTypes(deckId, kanaTypes);
     case "kanji-n5":
       return KANJI_N5;
     case "vocab-opposites":
@@ -103,7 +204,7 @@ export function getDeckEntries(deckId: DeckId, includeDakuten: boolean): readonl
 
 export function getBasicCount(deckId: DeckId): number {
   if (deckId === "kanji-n5") return KANJI_N5.length;
-  return getDeckEntries(deckId, false).length;
+  return kanaPoolCount(deckId, ["basic"]);
 }
 
 function isKanaEntry(entry: DeckEntry): entry is KanaEntry {
@@ -395,7 +496,8 @@ export interface BuildQuestionsOptions {
   deckId: DeckId;
   mode: "speedrun" | "survival";
   challenge: KanjiChallenge | null;
-  includeDakuten: boolean;
+  /** kana decks: pool categories to draw from; null/undefined = all */
+  kanaTypes?: readonly KanaPoolType[] | null;
   /** restrict the pool to these item ids (kanji characters or kana entry
    *  ids); null/undefined = whole deck pool */
   poolIds?: readonly string[] | null;
@@ -424,7 +526,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
     deckId,
     mode,
     challenge,
-    includeDakuten,
+    kanaTypes = null,
     poolIds = null,
     questionKind = null,
     choiceCount = 4,
@@ -461,7 +563,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
   }
 
   if (deckId !== "kanji-n5") {
-    let kanaPool = getDeckEntries(deckId, includeDakuten).filter(isKanaEntry);
+    let kanaPool = getDeckEntries(deckId, kanaTypes ?? ALL_KANA_TYPES).filter(isKanaEntry);
     if (idSet) kanaPool = kanaPool.filter((entry) => idSet.has(entry.id));
     const shuffled = shuffle(kanaPool, random);
     const count = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
@@ -470,7 +572,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
       .map((entry) => kanaQuestion(entry, kanaPool, choiceCount, random));
   }
 
-  let kanjiPool = [...(getDeckEntries(deckId, includeDakuten) as readonly KanjiN5Entry[])];
+  let kanjiPool = [...(getDeckEntries(deckId) as readonly KanjiN5Entry[])];
   if (idSet) kanjiPool = kanjiPool.filter((entry) => idSet.has(entry.character));
   const ordered = kanjiWeightedOrder(kanjiPool, masteryLevels, random);
   const count = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
@@ -491,7 +593,7 @@ export function buildQuestions(options: BuildQuestionsOptions): QuizQuestion[] {
 
   // distractors always come from the FULL kanji dataset — a restricted pool
   // would leave tiny sets with too few (or zero) plausible choices
-  const distractorPool = getDeckEntries(deckId, includeDakuten) as readonly KanjiN5Entry[];
+  const distractorPool = getDeckEntries(deckId) as readonly KanjiN5Entry[];
 
   if (challenge === "listening") {
     // questionKind (pack/custom/survival overrides) wins; "mixed" alternates;

@@ -112,7 +112,14 @@ var SPECS = [
   ["\u3073\u3087", "byo", "ha", "yoon"],
   ["\u3074\u3083", "pya", "ha", "yoon"],
   ["\u3074\u3085", "pyu", "ha", "yoon"],
-  ["\u3074\u3087", "pyo", "ha", "yoon"]
+  ["\u3074\u3087", "pyo", "ha", "yoon"],
+  // extended — rare foreign-loanword sounds built on ゔ (vu). These have
+  // no gojuon row; they only appear in the "all" study list and quizzes.
+  ["\u3094", "vu", null, "extended"],
+  ["\u3094\u3041", "va", null, "extended"],
+  ["\u3094\u3043", "vi", null, "extended"],
+  ["\u3094\u3047", "ve", null, "extended"],
+  ["\u3094\u3049", "vo", null, "extended"]
 ];
 function withUniqueIds(entries) {
   const seen = /* @__PURE__ */ new Set();
@@ -257,7 +264,52 @@ var SPECS2 = [
   ["\u30D3\u30E7", "byo", "ha", "yoon"],
   ["\u30D4\u30E3", "pya", "ha", "yoon"],
   ["\u30D4\u30E5", "pyu", "ha", "yoon"],
-  ["\u30D4\u30E7", "pyo", "ha", "yoon"]
+  ["\u30D4\u30E7", "pyo", "ha", "yoon"],
+  // extended — foreign-loanword sounds (外来音) from the standard extended
+  // katakana tables: small-vowel digraphs and f/v/w combinations. No gojuon
+  // row; they appear in the "all" study list and quizzes only.
+  ["\u30C6\u30A3", "ti", null, "extended"],
+  ["\u30C7\u30A3", "di", null, "extended"],
+  ["\u30C8\u30A5", "tu", null, "extended"],
+  ["\u30C9\u30A5", "du", null, "extended"],
+  ["\u30C6\u30E5", "tyu", null, "extended"],
+  ["\u30C7\u30E5", "dyu", null, "extended"],
+  ["\u30C1\u30A7", "che", null, "extended"],
+  ["\u30B7\u30A7", "she", null, "extended"],
+  ["\u30B8\u30A7", "je", null, "extended"],
+  ["\u30C4\u30A1", "tsa", null, "extended"],
+  ["\u30C4\u30A3", "tsi", null, "extended"],
+  ["\u30C4\u30A7", "tse", null, "extended"],
+  ["\u30C4\u30A9", "tso", null, "extended"],
+  ["\u30D5\u30A1", "fa", null, "extended"],
+  ["\u30D5\u30A3", "fi", null, "extended"],
+  ["\u30D5\u30A7", "fe", null, "extended"],
+  ["\u30D5\u30A9", "fo", null, "extended"],
+  ["\u30D5\u30E3", "fya", null, "extended"],
+  ["\u30D5\u30E5", "fyu", null, "extended"],
+  ["\u30D5\u30E7", "fyo", null, "extended"],
+  ["\u30A6\u30A3", "wi", null, "extended"],
+  ["\u30A6\u30A7", "we", null, "extended"],
+  ["\u30A6\u30A9", "wo", null, "extended"],
+  ["\u30F4\u30A1", "va", null, "extended"],
+  ["\u30F4\u30A3", "vi", null, "extended"],
+  ["\u30F4", "vu", null, "extended"],
+  ["\u30F4\u30A7", "ve", null, "extended"],
+  ["\u30F4\u30A9", "vo", null, "extended"],
+  ["\u30F4\u30E3", "vya", null, "extended"],
+  ["\u30F4\u30E5", "vyu", null, "extended"],
+  ["\u30F4\u30E7", "vyo", null, "extended"],
+  ["\u30A4\u30A7", "ye", null, "extended"],
+  ["\u30AF\u30A1", "kwa", null, "extended"],
+  ["\u30AF\u30A3", "kwi", null, "extended"],
+  ["\u30AF\u30A7", "kwe", null, "extended"],
+  ["\u30AF\u30A9", "kwo", null, "extended"],
+  ["\u30B0\u30A1", "gwa", null, "extended"],
+  ["\u30B0\u30A3", "gwi", null, "extended"],
+  ["\u30B0\u30A7", "gwe", null, "extended"],
+  ["\u30B0\u30A9", "gwo", null, "extended"],
+  ["\u30B9\u30A3", "si", null, "extended"],
+  ["\u30BA\u30A3", "zi", null, "extended"]
 ];
 function withUniqueIds2(entries) {
   const seen = /* @__PURE__ */ new Set();
@@ -572,13 +624,30 @@ var SPEEDRUN_QUESTION_COUNT = {
   "kanji-n5": KANJI_SPEEDRUN_COUNT,
   "vocab-opposites": 20
 };
+var ALL_KANA_TYPES = [
+  "basic",
+  "dakuten",
+  "handakuten",
+  "yoon",
+  "extended"
+];
+var KANA_POOL_TYPE_SET = new Set(ALL_KANA_TYPES);
+function isKanaDeckId(deckId) {
+  return deckId === "hiragana" || deckId === "katakana";
+}
+function kanaEntriesForTypes(deckId, types) {
+  if (!isKanaDeckId(deckId)) return [];
+  const entries = deckId === "hiragana" ? HIRAGANA_ENTRIES : KATAKANA_ENTRIES;
+  const wanted = new Set(types);
+  return entries.filter((entry) => entry.quiz && wanted.has(entry.type));
+}
 var DECKS = [
   {
     id: "hiragana",
     name: "Hiragana",
     nativeName: "\u3072\u3089\u304C\u306A",
-    count: 107,
-    quizCount: 107,
+    count: 112,
+    quizCount: 112,
     colorToken: "--deck-hiragana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -588,8 +657,8 @@ var DECKS = [
     id: "katakana",
     name: "Katakana",
     nativeName: "\u30AB\u30BF\u30AB\u30CA",
-    count: 108,
-    quizCount: 107,
+    count: 150,
+    quizCount: 149,
     colorToken: "--deck-katakana",
     modes: ["study", "speedrun", "survival", "typeRomaji"],
     hasDakutenToggle: true,
@@ -618,12 +687,12 @@ var DECKS = [
     hasChallengeChoice: false
   }
 ];
-function getDeckEntries(deckId, includeDakuten) {
+function getDeckEntries(deckId, kanaTypes = ALL_KANA_TYPES) {
   switch (deckId) {
     case "hiragana":
-      return includeDakuten ? HIRAGANA_ENTRIES.filter((entry) => entry.quiz) : HIRAGANA_ENTRIES.filter((entry) => entry.type === "basic");
+      return kanaEntriesForTypes(deckId, kanaTypes);
     case "katakana":
-      return includeDakuten ? KATAKANA_ENTRIES.filter((entry) => entry.quiz) : KATAKANA_ENTRIES.filter((entry) => entry.type === "basic");
+      return kanaEntriesForTypes(deckId, kanaTypes);
     case "kanji-n5":
       return KANJI_N5;
     case "vocab-opposites":
@@ -808,7 +877,7 @@ function buildQuestions(options) {
     deckId,
     mode,
     challenge,
-    includeDakuten,
+    kanaTypes = null,
     poolIds = null,
     questionKind = null,
     choiceCount = 4,
@@ -836,13 +905,13 @@ function buildQuestions(options) {
     );
   }
   if (deckId !== "kanji-n5") {
-    let kanaPool = getDeckEntries(deckId, includeDakuten).filter(isKanaEntry);
+    let kanaPool = getDeckEntries(deckId, kanaTypes ?? ALL_KANA_TYPES).filter(isKanaEntry);
     if (idSet) kanaPool = kanaPool.filter((entry) => idSet.has(entry.id));
     const shuffled = shuffle(kanaPool, random);
     const count2 = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : shuffled.length;
     return shuffled.slice(0, count2).map((entry) => kanaQuestion(entry, kanaPool, choiceCount, random));
   }
-  let kanjiPool = [...getDeckEntries(deckId, includeDakuten)];
+  let kanjiPool = [...getDeckEntries(deckId)];
   if (idSet) kanjiPool = kanjiPool.filter((entry) => idSet.has(entry.character));
   const ordered = kanjiWeightedOrder(kanjiPool, masteryLevels, random);
   const count = mode === "speedrun" && !idSet ? SPEEDRUN_QUESTION_COUNT[deckId] : ordered.length;
@@ -854,7 +923,7 @@ function buildQuestions(options) {
     }
     selected = cycled.slice(0, targetCount).sort((a, b) => kanjiLevel(a, masteryLevels) - kanjiLevel(b, masteryLevels));
   }
-  const distractorPool = getDeckEntries(deckId, includeDakuten);
+  const distractorPool = getDeckEntries(deckId);
   if (challenge === "listening") {
     const fallback = questionKind === "reading" || questionKind === "meaning" ? questionKind : listenKind ?? "meaning";
     return selected.map((entry, index) => {
@@ -915,12 +984,13 @@ var MP_PLAY_MODES = ["speedrun", "typeRomaji"];
 function isMpPlayMode(value) {
   return typeof value === "string" && MP_PLAY_MODES.includes(value);
 }
-var MP_KANA_TYPES = ["basic", "dakuten", "handakuten", "yoon"];
+var MP_KANA_TYPES = ["basic", "dakuten", "handakuten", "yoon", "extended"];
 var MP_KANA_TYPE_LABELS = {
   basic: "Basic kana",
   dakuten: "Dakuten (\u309B)",
   handakuten: "Handakuten (\u309C)",
-  yoon: "Y\u014Don (\u304D\u3083\u2026)"
+  yoon: "Y\u014Don (\u304D\u3083\u2026)",
+  extended: "Extended (\u30C6\u30A3\u2026)"
 };
 function isMpKanaType(value) {
   return typeof value === "string" && MP_KANA_TYPES.includes(value);
@@ -1071,7 +1141,7 @@ function buildMpQuestions(deckId, seed, questionCount, content) {
     deckId,
     mode: "speedrun",
     challenge: null,
-    includeDakuten: true,
+    kanaTypes: null,
     poolIds,
     questionKind: null,
     choiceCount: 4,

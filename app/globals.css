@@ -755,6 +755,13 @@ h2 {
   color: var(--accent-text);
 }
 
+.kana-pool__count {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
 .mode-grid {
   display: grid;
   gap: 0.75rem;
@@ -907,6 +914,17 @@ h2 {
   white-space: nowrap;
 }
 
+.study-card__tag {
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  padding: 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
 .study-detail {
   border: 1px solid var(--border);
   border-radius: 1rem;
@@ -948,6 +966,23 @@ h2 {
   color: var(--muted);
   font-size: 0.8125rem;
   margin-top: 0.5rem;
+}
+
+.study-detail__nav {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.study-detail__progress {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 1rem;
+}
+
+.study-detail__progress .mastery__label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .study-readings {
@@ -2539,9 +2574,16 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: translateY(8px) scale(0.95);
+  /* % translate tracks card height; the offset must exceed the scale shrink
+     ((1 - scale) * height / 2) or the opaque active card hides the peek */
+  transform: translateY(3.2%) scale(0.96);
   opacity: 0.55;
   pointer-events: none;
+}
+
+.flashcard-peek--far {
+  transform: translateY(9%) scale(0.92);
+  opacity: 0.3;
 }
 
 .flashcard-peek__card {
@@ -2740,6 +2782,23 @@ h2 {
   font-size: 1.1875rem;
   font-weight: 700;
   color: var(--foreground);
+}
+
+.flashcard-back__glyph {
+  margin: 0;
+  font-size: clamp(2.5rem, 14vw, 5rem);
+  line-height: 1.15;
+  font-weight: 800;
+  color: var(--foreground);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.flashcard-back__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .flashcard-back__example {

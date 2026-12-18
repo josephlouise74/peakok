@@ -40,23 +40,23 @@ describe("kana datasets", () => {
 
 describe("getDeckEntries script purity", () => {
   it("hiragana deck returns only hiragana entries", () => {
-    for (const includeDakuten of [false, true]) {
-      const entries = getDeckEntries("hiragana", includeDakuten) as readonly KanaEntry[];
+    for (const kanaTypes of [["basic"], ["extended"], ["basic", "yoon"]] as const) {
+      const entries = getDeckEntries("hiragana", kanaTypes) as readonly KanaEntry[];
       expect(entries.length).toBeGreaterThan(0);
       for (const entry of entries) expect(entry.script).toBe("hiragana");
     }
   });
 
   it("katakana deck returns only katakana entries", () => {
-    for (const includeDakuten of [false, true]) {
-      const entries = getDeckEntries("katakana", includeDakuten) as readonly KanaEntry[];
+    for (const kanaTypes of [["basic"], ["extended"], ["basic", "yoon"]] as const) {
+      const entries = getDeckEntries("katakana", kanaTypes) as readonly KanaEntry[];
       expect(entries.length).toBeGreaterThan(0);
       for (const entry of entries) expect(entry.script).toBe("katakana");
     }
   });
 
   it("kanji deck returns only kanji entries with readings", () => {
-    const entries = getDeckEntries("kanji-n5", false) as readonly KanjiN5Entry[];
+    const entries = getDeckEntries("kanji-n5") as readonly KanjiN5Entry[];
     expect(entries).toBe(KANJI_N5);
     for (const entry of entries) {
       expect(entry.character).toMatch(/[一-龯]/);
@@ -64,12 +64,20 @@ describe("getDeckEntries script purity", () => {
     }
   });
 
-  it("dakuten toggle selects 46 basic vs 107 quiz kana entries", () => {
-    // 46 basic + 20 dakuten + 5 handakuten + 36 yōon per script
-    expect(getDeckEntries("hiragana", false)).toHaveLength(46);
-    expect(getDeckEntries("hiragana", true)).toHaveLength(107);
-    expect(getDeckEntries("katakana", false)).toHaveLength(46);
-    expect(getDeckEntries("katakana", true)).toHaveLength(107);
+  it("pool types select the expected quiz kana counts", () => {
+    // hiragana: 46 basic + 20 dakuten + 5 handakuten + 36 yōon + 5 extended
+    // katakana: 46 basic + 20 dakuten + 5 handakuten + 36 yōon + 42 extended
+    expect(getDeckEntries("hiragana", ["basic"])).toHaveLength(46);
+    expect(getDeckEntries("hiragana", ["basic", "dakuten", "handakuten", "yoon", "extended"])).toHaveLength(112);
+    expect(getDeckEntries("katakana", ["basic"])).toHaveLength(46);
+    expect(getDeckEntries("katakana", ["basic", "dakuten", "handakuten", "yoon", "extended"])).toHaveLength(149);
+    expect(getDeckEntries("hiragana", ["extended"])).toHaveLength(5);
+    expect(getDeckEntries("katakana", ["extended"])).toHaveLength(42);
+    expect(getDeckEntries("hiragana", ["yoon"])).toHaveLength(36);
+    expect(getDeckEntries("katakana", ["yoon"])).toHaveLength(36);
+    // dakuten group = dakuten + handakuten (25 per script)
+    expect(getDeckEntries("hiragana", ["dakuten", "handakuten"])).toHaveLength(25);
+    expect(getDeckEntries("katakana", ["dakuten", "handakuten"])).toHaveLength(25);
   });
 
   it("yōon entries: 36 per script with canonical readings and variants", () => {
@@ -97,9 +105,9 @@ describe("getDeckEntries script purity", () => {
 
 describe("buildTyperPool", () => {
   it("keeps scripts separated per deck", () => {
-    const hira = buildTyperPool("hiragana", true);
-    const kata = buildTyperPool("katakana", true);
-    const kanji = buildTyperPool("kanji-n5", false);
+    const hira = buildTyperPool("hiragana");
+    const kata = buildTyperPool("katakana");
+    const kanji = buildTyperPool("kanji-n5");
     expect(hira.every((e) => /[ぁ-ゖ]/.test(e.glyph))).toBe(true);
     expect(kata.every((e) => /[ァ-ヺ]/.test(e.glyph))).toBe(true);
     expect(kanji.every((e) => /[一-龯]/.test(e.glyph))).toBe(true);
@@ -110,7 +118,7 @@ describe("buildTyperPool", () => {
   it("produces unique ids and valid accepted answers", () => {
     for (const deck of DECKS) {
       if (!deck.modes.includes("typeRomaji")) continue;
-      const pool = buildTyperPool(deck.id, true);
+      const pool = buildTyperPool(deck.id);
       expect(new Set(pool.map((e) => e.id)).size).toBe(pool.length);
       for (const entry of pool) {
         expect(entry.accepted.length).toBeGreaterThan(0);
@@ -119,10 +127,11 @@ describe("buildTyperPool", () => {
     }
   });
 
-  it("respects the dakuten toggle for kana decks", () => {
-    expect(buildTyperPool("hiragana", false)).toHaveLength(46);
-    expect(buildTyperPool("hiragana", true)).toHaveLength(107);
-    expect(buildTyperPool("katakana", false)).toHaveLength(46);
-    expect(buildTyperPool("katakana", true)).toHaveLength(107);
+  it("respects the kana pool selection for kana decks", () => {
+    expect(buildTyperPool("hiragana", ["basic"])).toHaveLength(46);
+    expect(buildTyperPool("hiragana")).toHaveLength(112);
+    expect(buildTyperPool("katakana", ["basic"])).toHaveLength(46);
+    expect(buildTyperPool("katakana")).toHaveLength(149);
+    expect(buildTyperPool("katakana", ["extended"])).toHaveLength(42);
   });
 });

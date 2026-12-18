@@ -237,8 +237,10 @@ describe("buildRoundSession — feedback kinds", () => {
       customSetId: null,
       questionKind: null,
       challengeMode: "flip",
+      direction: "standard",
       sessionSize: "all",
       autoSpeak: true,
+      itemIds: null,
     };
     const state = roundState({
       mode: "flashcards",
@@ -287,8 +289,10 @@ describe("buildRoundSession — feedback kinds", () => {
       customSetId: null,
       questionKind: null,
       challengeMode: "type",
+      direction: "standard",
       sessionSize: "all",
       autoSpeak: true,
+      itemIds: null,
     };
     const state = roundState({
       mode: "flashcards",
@@ -345,7 +349,7 @@ describe("buildTyperSession", () => {
   it("records answered/unanswered without fabricating mistakes", () => {
     const record = buildTyperSession({
       deckId: "hiragana",
-      includeDakuten: true,
+      kanaTypes: ["basic", "dakuten", "handakuten", "yoon", "extended"],
       startedAt: 5_000,
       endedAt: 65_000,
       status: "completed",
@@ -455,7 +459,7 @@ describe("aggregations", () => {
     if (mode === "typeRomaji") {
       return buildTyperSession({
         deckId: "hiragana",
-        includeDakuten: true,
+        kanaTypes: ["basic", "dakuten", "handakuten", "yoon", "extended"],
         startedAt,
         endedAt: startedAt + 30_000,
         status: "completed",

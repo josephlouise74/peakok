@@ -66,9 +66,10 @@ export function isMpPlayMode(value: unknown): value is MpPlayMode {
 
 /** Kana character categories a room can toggle. "study-only" entries (e.g.
  *  katakana ー) are never quiz-eligible and have no toggle. "yoon" covers
- *  the small-kana combination syllables (きゃ, しゃ, …) added to the kana
- *  catalogs — 36 entries per script. */
-export const MP_KANA_TYPES = ["basic", "dakuten", "handakuten", "yoon"] as const;
+ *  the small-kana combination syllables (きゃ, しゃ, …) — 36 entries per
+ *  script; "extended" covers the foreign-loanword sounds (ティ, ファ, ヴァ,
+ *  …) plus hiragana's rare ゔ-series. */
+export const MP_KANA_TYPES = ["basic", "dakuten", "handakuten", "yoon", "extended"] as const;
 export type MpKanaType = (typeof MP_KANA_TYPES)[number];
 
 export const MP_KANA_TYPE_LABELS: Record<MpKanaType, string> = {
@@ -76,6 +77,7 @@ export const MP_KANA_TYPE_LABELS: Record<MpKanaType, string> = {
   dakuten: "Dakuten (゛)",
   handakuten: "Handakuten (゜)",
   yoon: "Yōon (きゃ…)",
+  extended: "Extended (ティ…)",
 };
 
 export function isMpKanaType(value: unknown): value is MpKanaType {
@@ -301,7 +303,7 @@ export function buildMpQuestions(
     deckId,
     mode: "speedrun",
     challenge: null,
-    includeDakuten: true,
+    kanaTypes: null,
     poolIds,
     questionKind: null,
     choiceCount: 4,

@@ -3,7 +3,7 @@ import type { KanaEntry, KanaRow } from "../types";
 type EntrySpec = readonly [
   kana: string,
   romaji: string,
-  row: KanaRow,
+  row: KanaRow | null,
   type: KanaEntry["type"],
   accepted?: readonly string[],
 ];
@@ -122,6 +122,13 @@ const SPECS: readonly EntrySpec[] = [
   ["ぴゃ", "pya", "ha", "yoon"],
   ["ぴゅ", "pyu", "ha", "yoon"],
   ["ぴょ", "pyo", "ha", "yoon"],
+  // extended — rare foreign-loanword sounds built on ゔ (vu). These have
+  // no gojuon row; they only appear in the "all" study list and quizzes.
+  ["ゔ", "vu", null, "extended"],
+  ["ゔぁ", "va", null, "extended"],
+  ["ゔぃ", "vi", null, "extended"],
+  ["ゔぇ", "ve", null, "extended"],
+  ["ゔぉ", "vo", null, "extended"],
 ];
 
 // ids derive from romaji, which is not unique per glyph (じ/ぢ → "ji",

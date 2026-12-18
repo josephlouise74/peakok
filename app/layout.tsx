@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Noto_Sans_JP } from "next/font/google";
 import { AdConsent } from "../src/components/ads/AdConsent";
+import { AdSenseScript } from "../src/components/ads/AdSenseScript";
 import "./globals.css";
 
 const inter = Inter({
@@ -76,12 +77,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} ${notoSansJp.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        {/* AdSense Auto Ads - loads with consent check */}
-        <script
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2163045877780738"
-          crossOrigin="anonymous"
-        />
+        {/* AdSense site-verification meta only — the ad script itself is
+            injected client-side by <AdSenseScript /> after consent. */}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -100,6 +97,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body>
         {children}
+        <AdSenseScript />
         <AdConsent />
       </body>
     </html>

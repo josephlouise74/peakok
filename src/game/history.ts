@@ -92,6 +92,8 @@ export interface SessionConfigSnapshot {
   questionKind: PackQuizKind | null;
   choiceCount: number | null;
   includeDakuten: boolean | null;
+  /** kana pool categories selected for the round (new sessions) */
+  kanaTypes?: readonly string[] | null;
   challenge: string | null;
   listenKind: string | null;
   selectedPack: number | null;
@@ -109,6 +111,7 @@ export type SessionResult =
       challenge: string | null;
       listenKind: string | null;
       includeDakuten: boolean;
+      kanaTypes?: readonly string[];
       pool: PoolDescriptor | null;
     }
   | {
@@ -355,7 +358,8 @@ function roundResult(state: AppState, endReason: SessionEndReason): SessionResul
     choiceCount: config?.choiceCount ?? 4,
     challenge: state.challenge,
     listenKind: state.listenKind,
-    includeDakuten: state.includeDakuten,
+    includeDakuten: state.kanaTypes.some((t) => t !== "basic"),
+    kanaTypes: [...state.kanaTypes],
     pool,
   };
 }
@@ -408,7 +412,8 @@ export function buildRoundSession(
       pool: roundPoolDescriptor(state),
       questionKind: config?.questionKind ?? null,
       choiceCount: config?.choiceCount ?? null,
-      includeDakuten: state.includeDakuten,
+      includeDakuten: state.kanaTypes.some((t) => t !== "basic"),
+      kanaTypes: [...state.kanaTypes],
       challenge: state.challenge,
       listenKind: state.mode === "survival" ? null : state.listenKind,
       selectedPack: state.selectedPack,
@@ -442,7 +447,7 @@ export function buildRoundSession(
 
 export interface TyperSessionInput {
   deckId: DeckId;
-  includeDakuten: boolean;
+  kanaTypes: readonly string[];
   startedAt: number;
   endedAt: number;
   status: SessionStatus;
@@ -482,7 +487,8 @@ export function buildTyperSession(input: TyperSessionInput): GameSessionRecord {
       pool: null,
       questionKind: null,
       choiceCount: null,
-      includeDakuten: input.includeDakuten,
+      includeDakuten: input.kanaTypes.some((t) => t !== "basic"),
+      kanaTypes: [...input.kanaTypes],
       challenge: null,
       listenKind: null,
       selectedPack: null,

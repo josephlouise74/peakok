@@ -1,6 +1,13 @@
-import { getDeckEntries, kanjiAllReadings, kanjiPrimaryReading } from "./decks";
+import { ALL_KANA_TYPES, getDeckEntries, kanjiAllReadings, kanjiPrimaryReading } from "./decks";
 import { romajiVariants } from "../game/logic";
-import type { DeckId, DeckEntry, KanaEntry, KanjiN5Entry, TypeRomajiEntry } from "../types";
+import type {
+  DeckId,
+  DeckEntry,
+  KanaEntry,
+  KanaPoolType,
+  KanjiN5Entry,
+  TypeRomajiEntry,
+} from "../types";
 
 export function isKanaEntry(entry: DeckEntry): entry is KanaEntry {
   return "accepted" in entry;
@@ -37,11 +44,14 @@ export function kanjiTyperEntry(entry: KanjiN5Entry): TypeRomajiEntry {
 }
 
 /** Build the "Type the Romaji" pool for a deck. Kana decks respect the
- *  dakuten toggle via getDeckEntries (46 basics or 107 quiz entries);
- *  kanji-n5 always uses the full N5 set. Entries with no accepted reading
- *  are dropped so every row is answerable. */
-export function buildTyperPool(deckId: DeckId, includeDakuten: boolean): TypeRomajiEntry[] {
-  const entries = getDeckEntries(deckId, includeDakuten);
+ *  selected pool categories via getDeckEntries; kanji-n5 always uses the
+ *  full N5 set. Entries with no accepted reading are dropped so every row
+ *  is answerable. */
+export function buildTyperPool(
+  deckId: DeckId,
+  kanaTypes: readonly KanaPoolType[] = ALL_KANA_TYPES,
+): TypeRomajiEntry[] {
+  const entries = getDeckEntries(deckId, kanaTypes);
   const pool =
     deckId === "kanji-n5"
       ? (entries as readonly KanjiN5Entry[]).map(kanjiTyperEntry)

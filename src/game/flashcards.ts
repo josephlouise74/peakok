@@ -21,6 +21,7 @@ import {
   weakVocabOppositeIds,
 } from "./mastery";
 import { romajiVariants, shuffle } from "./logic";
+import { isObjectiveReviewDue } from "./srs";
 import type {
   CustomStudySet,
   DeckEntry,
@@ -31,10 +32,12 @@ import type {
   FlashcardSessionSize,
   KanaEntry,
   KanaItemMastery,
+  KanaPoolType,
   KanjiItemMastery,
   KanjiN5Entry,
   QuestionKind,
   QuizQuestion,
+  ReviewRecord,
   VocabOppositeEntry,
 } from "../types";
 
@@ -46,13 +49,18 @@ export interface FlashcardPoolEntry {
 
 /** Everything pool resolution and card building need from app state. */
 export interface FlashcardContext {
-  includeDakuten: boolean;
+  kanaTypes: readonly KanaPoolType[];
   kanjiMastery: Readonly<Record<string, KanjiItemMastery>>;
   kanaMastery: Readonly<Record<string, KanaItemMastery>>;
   vocabMastery: Readonly<Record<string, KanaItemMastery>>;
   seenCorrect: Readonly<Record<DeckId, readonly string[]>>;
   customSets: readonly CustomStudySet[];
   customSelection: readonly string[];
+  /** Leitner review schedule for the "due" pool filter. Keys are
+   *  `${deckId}:${itemId}` (legacy) or `${deckId}:${itemId}:${objective}`;
+   *  an item is due when ANY of its objective records is due. Absent/empty
+   *  → the due filter yields nothing */
+  reviewSchedule?: Readonly<Record<string, ReviewRecord>>;
   now?: number;
 }
 
@@ -93,27 +101,118 @@ function customPoolCharacters(config: FlashcardConfig, ctx: FlashcardContext): S
   return new Set(characters);
 }
 
+/** Stable item id for review-key/mastery lookups across deck entry shapes:
+ *  kana/vocab use `id`, kanji uses `character`. */
+function poolItemId(entry: DeckEntry): string {
+  return "id" in entry ? entry.id : entry.character;
+}
+
+/* ---------- SRS objectives & due filtering ---------- */
+
+/** The SRS objective a card variant produces — must match the `objective`
+ *  stamped on the built QuizQuestion. */
+function variantObjective(
+  deckId: DeckId,
+  direction: "standard" | "reverse",
+  kind: QuestionKind | undefined,
+  isType: boolean,
+): string {
+  if (deckId === "kanji-n5") {
+    if (isType) return kind ?? "meaning";
+    return direction === "reverse" ? `production-${kind ?? "meaning"}` : (kind ?? "meaning");
+  }
+  return direction === "reverse" ? "production" : "recognition";
+}
+
+/** Directions a config can produce: type mode is always item → answer. */
+function allowedDirections(config: FlashcardConfig): ("standard" | "reverse")[] {
+  if (config.challengeMode === "type") return ["standard"];
+  return config.direction === "mixed" ? ["standard", "reverse"] : [config.direction];
+}
+
+/** Kinds a config can produce — kanji only; "mixed" means both. */
+function allowedKinds(config: FlashcardConfig, isKanji: boolean): (QuestionKind | undefined)[] {
+  if (!isKanji) return [undefined];
+  const kind = config.questionKind ?? "mixed";
+  return kind === "mixed" ? ["meaning", "reading"] : [kind];
+}
+
+/** Every (direction, kind) variant the config can build for this item,
+ *  paired with its SRS objective. */
+function* cardVariants(
+  item: FlashcardPoolEntry,
+  config: FlashcardConfig,
+): Generator<{ direction: "standard" | "reverse"; kind: QuestionKind | undefined; objective: string }> {
+  const isKanji = item.deckId === "kanji-n5";
+  const isType = config.challengeMode === "type";
+  for (const direction of allowedDirections(config)) {
+    for (const kind of allowedKinds(config, isKanji)) {
+      yield {
+        direction,
+        kind,
+        objective: variantObjective(item.deckId, direction, kind, isType),
+      };
+    }
+  }
+}
+
+/** "due" eligibility: the item enters the pool when at least one variant
+ *  the config can actually produce has a due objective record. */
+function itemHasDueVariant(item: FlashcardPoolEntry, config: FlashcardConfig, ctx: FlashcardContext): boolean {
+  const schedule = ctx.reviewSchedule;
+  if (!schedule) return false;
+  const now = ctx.now ?? Date.now();
+  const itemId = poolItemId(item.entry);
+  for (const variant of cardVariants(item, config)) {
+    if (isObjectiveReviewDue(schedule, item.deckId, itemId, variant.objective, now)) return true;
+  }
+  return false;
+}
+
+/** Pick the card variant whose objective is due. Multiple due objectives →
+ *  random pick (session variety); none → deterministic default (the pool
+ *  filter should have excluded the item, this is only a safety net). */
+function pickDueVariant(
+  item: FlashcardPoolEntry,
+  config: FlashcardConfig,
+  ctx: FlashcardContext,
+  fallback: { direction: "standard" | "reverse"; kind: QuestionKind },
+): { direction: "standard" | "reverse"; kind: QuestionKind | undefined } {
+  const schedule = ctx.reviewSchedule;
+  if (!schedule) return fallback;
+  const now = ctx.now ?? Date.now();
+  const itemId = poolItemId(item.entry);
+  const due = [...cardVariants(item, config)].filter((variant) =>
+    isObjectiveReviewDue(schedule, item.deckId, itemId, variant.objective, now),
+  );
+  if (due.length === 0) return fallback;
+  const pick = due[Math.floor(Math.random() * due.length)];
+  return { direction: pick.direction, kind: pick.kind ?? fallback.kind };
+}
+
 function kanaPoolEntries(
   deckId: DeckId,
   filter: FlashcardPoolFilter,
+  config: FlashcardConfig,
   ctx: FlashcardContext,
 ): FlashcardPoolEntry[] {
-  const entries = getDeckEntries(deckId, ctx.includeDakuten).filter(
+  const entries = getDeckEntries(deckId, ctx.kanaTypes).filter(
     (entry): entry is KanaEntry => isKanaEntry(entry) && entry.quiz,
   );
-  if (filter === "all") return entries.map((entry) => ({ deckId, entry }));
+  const pool = entries.map((entry) => ({ deckId, entry }));
+  if (filter === "all") return pool;
+  if (filter === "due") return pool.filter((item) => itemHasDueVariant(item, config, ctx));
 
   const seen = new Set(ctx.seenCorrect[deckId] ?? []);
   const weakIds = new Set(weakKanaIds(ctx.kanaMastery, ctx.now));
-  return entries
-    .filter((entry) => {
-      const mastery = getKanaMastery(ctx.kanaMastery, entry.id);
-      if (filter === "unmastered") return mastery.level < MASTERED_LEVEL;
-      // weak = never answered correctly OR low-level/recently-wrong —
-      // mirrors the survival "weak" pool (unseen) plus mastery signal
-      return !seen.has(entry.id) || weakIds.has(entry.id);
-    })
-    .map((entry) => ({ deckId, entry }));
+  return pool.filter(({ entry }) => {
+    const id = poolItemId(entry);
+    const mastery = getKanaMastery(ctx.kanaMastery, id);
+    if (filter === "unmastered") return mastery.level < MASTERED_LEVEL;
+    // weak = never answered correctly OR low-level/recently-wrong —
+    // mirrors the survival "weak" pool (unseen) plus mastery signal
+    return !seen.has(id) || weakIds.has(id);
+  });
 }
 
 function kanjiPoolEntries(
@@ -122,44 +221,43 @@ function kanjiPoolEntries(
   ctx: FlashcardContext,
 ): FlashcardPoolEntry[] {
   const entries = KANJI_N5 as readonly KanjiN5Entry[];
-  if (filter === "all") return entries.map((entry) => ({ deckId: "kanji-n5" as DeckId, entry }));
+  const pool = entries.map((entry) => ({ deckId: "kanji-n5" as DeckId, entry }));
+  if (filter === "all") return pool;
+  if (filter === "due") return pool.filter((item) => itemHasDueVariant(item, config, ctx));
   if (filter === "custom") {
     const wanted = customPoolCharacters(config, ctx);
-    return entries
-      .filter((entry) => wanted.has(entry.character))
-      .map((entry) => ({ deckId: "kanji-n5" as DeckId, entry }));
+    return pool.filter((item) => wanted.has((item.entry as KanjiN5Entry).character));
   }
   const weakIds = new Set(weakKanjiIds(ctx.kanjiMastery, ctx.now));
-  return entries
-    .filter((entry) => {
-      const record = ctx.kanjiMastery[entry.character];
-      if (filter === "unmastered") return !isKanjiMastered(record);
-      return weakIds.has(entry.character);
-    })
-    .map((entry) => ({ deckId: "kanji-n5" as DeckId, entry }));
+  return pool.filter(({ entry }) => {
+    const record = ctx.kanjiMastery[(entry as KanjiN5Entry).character];
+    if (filter === "unmastered") return !isKanjiMastered(record);
+    return weakIds.has((entry as KanjiN5Entry).character);
+  });
 }
 
 function vocabPoolEntries(
   filter: FlashcardPoolFilter,
+  config: FlashcardConfig,
   ctx: FlashcardContext,
 ): FlashcardPoolEntry[] {
   const entries = VOCAB_OPPOSITES;
-  if (filter === "all") return entries.map((entry) => ({ deckId: "vocab-opposites" as DeckId, entry }));
+  const pool = entries.map((entry) => ({ deckId: "vocab-opposites" as DeckId, entry }));
+  if (filter === "all") return pool;
+  if (filter === "due") return pool.filter((item) => itemHasDueVariant(item, config, ctx));
   // custom sets are kanji characters — vocab contributes nothing so a
   // hand-picked kanji session isn't diluted by the full vocab deck
   if (filter === "custom") return [];
 
   const seen = new Set(ctx.seenCorrect["vocab-opposites"] ?? []);
   const weakIds = new Set(weakVocabOppositeIds(ctx.vocabMastery, ctx.now));
-  return entries
-    .filter((entry) => {
-      const mastery = getKanaMastery(ctx.vocabMastery, entry.id);
-      if (filter === "unmastered") return mastery.level < MASTERED_LEVEL;
-      // weak = never answered correctly OR low-level/recently-wrong —
-      // mirrors kanaPoolEntries (custom sets are kanji-only)
-      return !seen.has(entry.id) || weakIds.has(entry.id);
-    })
-    .map((entry) => ({ deckId: "vocab-opposites" as DeckId, entry }));
+  return pool.filter(({ entry }) => {
+    const mastery = getKanaMastery(ctx.vocabMastery, (entry as VocabOppositeEntry).id);
+    if (filter === "unmastered") return mastery.level < MASTERED_LEVEL;
+    // weak = never answered correctly OR low-level/recently-wrong —
+    // mirrors kanaPoolEntries (custom sets are kanji-only)
+    return !seen.has((entry as VocabOppositeEntry).id) || weakIds.has((entry as VocabOppositeEntry).id);
+  });
 }
 
 /** Resolve the flashcard pool for a config: deck selection, pool filter,
@@ -175,10 +273,15 @@ export function resolveFlashcardPool(
     if (deckId === "kanji-n5") {
       out.push(...kanjiPoolEntries(config.poolFilter, config, ctx));
     } else if (deckId === "vocab-opposites") {
-      out.push(...vocabPoolEntries(config.poolFilter, ctx));
+      out.push(...vocabPoolEntries(config.poolFilter, config, ctx));
     } else {
-      out.push(...kanaPoolEntries(deckId, config.poolFilter, ctx));
+      out.push(...kanaPoolEntries(deckId, config.poolFilter, config, ctx));
     }
+  }
+  // missed-card review rounds restrict the pool to the graded itemIds
+  if (config.itemIds && config.itemIds.length > 0) {
+    const wanted = new Set(config.itemIds);
+    return out.filter((item) => wanted.has(poolItemId(item.entry)));
   }
   return out;
 }
@@ -235,10 +338,17 @@ export function kanjiReadingAccepted(entry: KanjiN5Entry): string[] {
   return [...out];
 }
 
-/** Accepted normalized romaji answers for a kana entry. */
+/** Accepted normalized romaji answers for a kana entry. Extended foreign
+ *  sounds skip romajiVariants — generic kunrei swaps would accept wrong
+ *  readings (ティ "ti" → "chi", ディ "di" → "ji", トゥ "tu" → "tsu",
+ *  ウォ "wo" → "o"), so only the explicit accepted list applies. */
 export function kanaAccepted(entry: KanaEntry): string[] {
   const out = new Set<string>();
-  for (const value of [...entry.accepted, ...romajiVariants(entry.romaji)]) {
+  const values =
+    entry.type === "extended"
+      ? [...entry.accepted]
+      : [...entry.accepted, ...romajiVariants(entry.romaji)];
+  for (const value of values) {
     const normalized = normalizeRecallText(value);
     if (normalized) out.add(normalized);
   }
@@ -307,6 +417,18 @@ function cardKind(config: FlashcardConfig, index: number): QuestionKind {
   return kind;
 }
 
+/** Card direction for one card: "mixed" flips a coin per card so coverage
+ *  isn't correlated with question kind; the type challenge always asks
+ *  item → answer (you can't type a glyph you haven't seen). */
+function cardDirection(config: FlashcardConfig): "standard" | "reverse" {
+  if (config.challengeMode === "type" || config.direction !== "mixed") {
+    return config.direction === "reverse" && config.challengeMode !== "type"
+      ? "reverse"
+      : "standard";
+  }
+  return Math.random() < 0.5 ? "standard" : "reverse";
+}
+
 /** Weakest-first ordering shared by pool sizing (setup preview) and the
  *  actual session: shuffle ties, sort by mastery level ascending so failed
  *  and low-level cards resurface early. Pools smaller than the session
@@ -329,7 +451,34 @@ export function orderRecallPool(
   return selected.slice(0, target);
 }
 
-function kanaCard(entry: KanaEntry, deckId: DeckId): QuizQuestion {
+function kanaCard(
+  entry: KanaEntry,
+  deckId: DeckId,
+  direction: "standard" | "reverse",
+): QuizQuestion {
+  const script = deckId === "hiragana" ? "Hiragana" : "Katakana";
+  if (direction === "reverse") {
+    // romaji → kana: the glyph is the answer, revealed big on the back
+    return {
+      itemId: entry.id,
+      itemLabel: entry.kana,
+      prompt: entry.romaji,
+      promptHint: `${script} · reverse`,
+      speak: entry.kana,
+      options: [],
+      answerIndex: -1,
+      answerLabel: entry.kana,
+      originDeckId: deckId,
+      // romaji → kana is glyph production; kana → romaji is recognition
+      objective: direction === "reverse" ? "production" : "recognition",
+      card: {
+        readings: [],
+        meanings: [entry.romaji],
+        answerGlyph: entry.kana,
+        answerNote: "Which kana makes this sound?",
+      },
+    };
+  }
   const card: FlashcardCardData = {
     readings: [entry.romaji],
     meanings: [],
@@ -338,56 +487,82 @@ function kanaCard(entry: KanaEntry, deckId: DeckId): QuizQuestion {
     itemId: entry.id,
     itemLabel: entry.kana,
     prompt: entry.kana,
-    promptHint: deckId === "hiragana" ? "Hiragana" : "Katakana",
+    promptHint: script,
     speak: entry.kana,
     options: [],
     answerIndex: -1,
     answerLabel: entry.romaji,
     originDeckId: deckId,
+    objective: "recognition",
     card,
   };
 }
 
-function kanjiCard(entry: KanjiN5Entry, config: FlashcardConfig, index: number): QuizQuestion {
-  const kind = cardKind(config, index);
+function kanjiCard(
+  entry: KanjiN5Entry,
+  config: FlashcardConfig,
+  direction: "standard" | "reverse",
+  kind: QuestionKind,
+): QuizQuestion {
   const readings = [...new Set(kanjiAllReadings(entry))];
   const readingsKana = [...new Set([...entry.onyomi, ...entry.kunyomi].map((r) => r.kana))];
   const meanings = entry.meaning
     .split(/[;,]/)
     .map((segment) => segment.trim())
     .filter(Boolean);
+  const categoryLabel = KANJI_CATEGORY_LABELS[entry.category];
   const card: FlashcardCardData = {
     readings,
     readingsKana,
     meanings,
     example: entry.example,
-    category: KANJI_CATEGORY_LABELS[entry.category],
+    category: categoryLabel,
   };
+  if (direction === "reverse") {
+    // meaning/reading → kanji: prompt is the recall cue, the character is
+    // the answer glyph on the back
+    const prompt =
+      kind === "reading"
+        ? `${readingsKana[0] ?? kanjiPrimaryReading(entry)} (${kanjiPrimaryReading(entry)})`
+        : entry.meaning;
+    return {
+      itemId: entry.character,
+      itemLabel: entry.character,
+      prompt,
+      promptHint: `Kanji N5 · ${categoryLabel} · reverse`,
+      speak: entry.example.word,
+      options: [],
+      answerIndex: -1,
+      answerLabel: entry.character,
+      kind,
+      originDeckId: "kanji-n5",
+      // cue → glyph is production of the kanji; the kind still distinguishes
+      // meaning-cued from reading-cued production
+      objective: `production-${kind}`,
+      card: { ...card, answerGlyph: entry.character, answerNote: "Which kanji?" },
+    };
+  }
   const question: QuizQuestion = {
     itemId: entry.character,
     itemLabel: entry.character,
     prompt: entry.character,
-    promptHint: `Kanji N5 · ${KANJI_CATEGORY_LABELS[entry.category]}`,
+    promptHint: `Kanji N5 · ${categoryLabel}`,
     speak: entry.example.word,
     options: [],
     answerIndex: -1,
     answerLabel: `${entry.meaning} · ${kanjiPrimaryReading(entry)}`,
     kind,
     originDeckId: "kanji-n5",
+    // glyph → meaning/reading recall; kind keeps the two skills separate
+    objective: kind,
     card,
   };
   if (config.challengeMode !== "type") return question;
 
-  const configured = config.questionKind ?? "mixed";
-  if (configured === "meaning") {
-    return {
-      ...question,
-      typePrompt: "Type the meaning",
-      freeTextAccepted: kanjiMeaningAccepted(entry),
-      freeTextCanonical: entry.meaning,
-    };
-  }
-  if (configured === "reading") {
+  // the card's kind was resolved before the learner answers, so every type
+  // card has one explicit objective — "mixed" alternates meaning/reading
+  // cards just like flip mode instead of accepting either answer
+  if (kind === "reading") {
     return {
       ...question,
       typePrompt: "Type the reading (romaji)",
@@ -396,16 +571,11 @@ function kanjiCard(entry: KanjiN5Entry, config: FlashcardConfig, index: number):
       freeTextCanonical: kanjiPrimaryReading(entry),
     };
   }
-  // mixed: accept meaning OR any reading; submitRecallText credits the
-  // kind that actually matched via freeTextReadingAccepted
-  const meaningsAccepted = kanjiMeaningAccepted(entry);
-  const readingsAccepted = kanjiReadingAccepted(entry);
   return {
     ...question,
-    typePrompt: "Type the meaning or reading",
-    freeTextAccepted: [...new Set([...meaningsAccepted, ...readingsAccepted])],
-    freeTextReadingAccepted: readingsAccepted,
-    freeTextCanonical: `${entry.meaning} · ${kanjiPrimaryReading(entry)}`,
+    typePrompt: "Type the meaning",
+    freeTextAccepted: kanjiMeaningAccepted(entry),
+    freeTextCanonical: entry.meaning,
   };
 }
 
@@ -420,37 +590,68 @@ function kanaTypeFields(entry: KanaEntry, question: QuizQuestion): QuizQuestion 
 
 /** Vocab flashcard: front = the word, back = romaji/kana/meaning plus the
  *  opposite partner rendered through the shared `example` block. */
-function vocabCard(entry: VocabOppositeEntry, config: FlashcardConfig): QuizQuestion {
+function vocabCard(
+  entry: VocabOppositeEntry,
+  config: FlashcardConfig,
+  direction: "standard" | "reverse",
+): QuizQuestion {
   const opposite = getVocabOppositeById(entry.oppositeId);
   const meanings = entry.english
     .split(/[;,]/)
     .map((segment) => segment.trim())
     .filter(Boolean);
+  const categoryLabel = VOCAB_OPPOSITE_CATEGORY_LABELS[entry.category];
+  const example = opposite
+    ? {
+        example: {
+          word: opposite.word,
+          reading: `${opposite.kana} (${opposite.romaji})`,
+          meaning: `Opposite — ${opposite.english}`,
+        },
+      }
+    : {};
+  if (direction === "reverse") {
+    // meaning → word: the Japanese word is the answer glyph
+    return {
+      itemId: entry.id,
+      itemLabel: entry.word,
+      prompt: entry.english,
+      promptHint: `Opposite Words · ${categoryLabel} · reverse`,
+      speak: entry.word,
+      options: [],
+      answerIndex: -1,
+      answerLabel: `${entry.word} (${entry.romaji})`,
+      originDeckId: "vocab-opposites",
+      objective: "production",
+      card: {
+        readings: [entry.romaji],
+        readingsKana: [entry.kana],
+        meanings,
+        ...example,
+        category: categoryLabel,
+        answerGlyph: entry.word,
+        answerNote: "Which word means this?",
+      },
+    };
+  }
   const card: FlashcardCardData = {
     readings: [entry.romaji],
     readingsKana: [entry.kana],
     meanings,
-    ...(opposite
-      ? {
-          example: {
-            word: opposite.word,
-            reading: `${opposite.kana} (${opposite.romaji})`,
-            meaning: `Opposite — ${opposite.english}`,
-          },
-        }
-      : {}),
-    category: VOCAB_OPPOSITE_CATEGORY_LABELS[entry.category],
+    ...example,
+    category: categoryLabel,
   };
   const question: QuizQuestion = {
     itemId: entry.id,
     itemLabel: entry.word,
     prompt: entry.word,
-    promptHint: `Opposite Words · ${VOCAB_OPPOSITE_CATEGORY_LABELS[entry.category]}`,
+    promptHint: `Opposite Words · ${categoryLabel}`,
     speak: entry.word,
     options: [],
     answerIndex: -1,
     answerLabel: `${entry.english} · ${entry.romaji}`,
     originDeckId: "vocab-opposites",
+    objective: "recognition",
     card,
   };
   if (config.challengeMode !== "type") return question;
@@ -474,18 +675,29 @@ export function buildFlashcardQuestions(
   ctx: FlashcardContext,
 ): QuizQuestion[] {
   const round = orderRecallPool(pool, ctx, config.sessionSize);
+  const isDue = config.poolFilter === "due" && ctx.reviewSchedule !== undefined;
   return round.map((item, index) => {
+    // resolve the card's (direction, kind) before building: in due mode
+    // pick the variant whose SRS objective is actually overdue so a due
+    // meaning card can't silently become a non-due reading card
+    const variant = isDue
+      ? pickDueVariant(item, config, ctx, {
+          direction: cardDirection(config),
+          kind: cardKind(config, index),
+        })
+      : { direction: cardDirection(config), kind: cardKind(config, index) };
+    const direction = variant.direction;
     if (item.deckId === "kanji-n5" && isKanjiEntry(item.entry)) {
-      return kanjiCard(item.entry as KanjiN5Entry, config, index);
+      return kanjiCard(item.entry as KanjiN5Entry, config, direction, variant.kind ?? cardKind(config, index));
     }
     if (item.deckId === "vocab-opposites" && isVocabOppositeEntry(item.entry)) {
-      return vocabCard(item.entry, config);
+      return vocabCard(item.entry, config, direction);
     }
     if (isKanaEntry(item.entry)) {
-      const base = kanaCard(item.entry as KanaEntry, item.deckId);
+      const base = kanaCard(item.entry as KanaEntry, item.deckId, direction);
       return config.challengeMode === "type" ? kanaTypeFields(item.entry as KanaEntry, base) : base;
     }
     // unreachable: pool entries are always kana, kanji, or vocab
-    return kanjiCard(KANJI_N5[0], config, index);
+    return kanjiCard(KANJI_N5[0], config, direction, variant.kind ?? "meaning");
   });
 }

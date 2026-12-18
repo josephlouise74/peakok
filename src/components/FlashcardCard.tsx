@@ -85,6 +85,12 @@ function CardBack({ question, masteryLevel }: { question: QuizQuestion; masteryL
       {card ? (
         <>
           {card.category && <p className="flashcard-back__tag">{card.category}</p>}
+          {card.answerGlyph && (
+            <p className="flashcard-back__glyph font-kana" lang="ja">
+              {card.answerGlyph}
+            </p>
+          )}
+          {card.answerNote && <p className="flashcard-back__note">{card.answerNote}</p>}
           {card.readings.length > 0 && (
             <p className="flashcard-back__readings">
               {card.readings.join(" · ")}
@@ -160,6 +166,11 @@ export function FlashcardCard({
 
   return (
     <div className="flashcard-stack">
+      {/* far stack card — pure depth cue, always present so the deck reads
+          as a stack even on the last card of a session */}
+      <div className="flashcard-peek flashcard-peek--far" aria-hidden="true">
+        <div className="flashcard-peek__card" />
+      </div>
       {nextQuestion && (
         <div className="flashcard-peek" aria-hidden="true">
           <div className="flashcard-peek__card">

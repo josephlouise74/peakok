@@ -14,6 +14,7 @@ import { CustomSetScreen } from "../../src/components/CustomSetScreen";
 import { SurvivalSetupScreen } from "../../src/components/SurvivalSetupScreen";
 import { FlashcardSetupScreen } from "../../src/components/FlashcardSetupScreen";
 import { FlashcardScreen } from "../../src/components/FlashcardScreen";
+import { JlptN5Screen } from "../../src/components/JlptN5Screen";
 import { ProgressScreen } from "../../src/components/ProgressScreen";
 import { HistoryScreen } from "../../src/components/HistoryScreen";
 import { SessionDetailScreen } from "../../src/components/SessionDetailScreen";
@@ -57,6 +58,7 @@ import { GUEST_HISTORY_KEY, GUEST_SAVE_KEY, getOwnerId, setOwnerId } from "../..
 import { mergeSaveData } from "../../src/game/saveMerge";
 import { appReducer, initialAppState } from "../../src/game/reducer";
 import { recordKanaAnswer, recordKanjiAnswer } from "../../src/game/mastery";
+import { withReviewRecord } from "../../src/game/srs";
 import { defaultSave, loadSave, sanitizeSaveData, writeSave } from "../../src/game/save";
 import { useAuthUser } from "../../src/components/useAuthUser";
 import { playSfx, setSfxMuted } from "../../src/game/sfx";
@@ -64,7 +66,7 @@ import { applyTheme } from "../../src/game/theme";
 import type { DeckId, SaveData } from "../../src/types";
 
 function quizTotal(deckId: DeckId): number {
-  return getDeckEntries(deckId, true).filter((entry) => !("quiz" in entry) || entry.quiz).length;
+  return getDeckEntries(deckId).filter((entry) => !("quiz" in entry) || entry.quiz).length;
 }
 
 function resultKey(deckId: string, mode: string, challenge: string | null): string {
@@ -274,6 +276,8 @@ export function GameApp() {
         setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, sound: !prev.prefs.sound } }));
       } else if (action.type === "setTheme") {
         setSave((prev) => ({ ...prev, prefs: { ...prev.prefs, theme: action.theme } }));
+      } else if (action.type === "setKanaTypes") {
+        setSave((prev) => ({ ...prev, kanaTypes: [...action.types] }));
       } else if (action.type === "setPackSize") {
         setSave((prev) => ({ ...prev, packSize: action.size }));
       } else if (action.type === "updateSurvivalPref") {
@@ -321,18 +325,53 @@ export function GameApp() {
           return characters ? { ...prev, customSelection: characters } : prev;
         });
       } else if (action.type === "markMastery") {
-        setSave((prev) => ({
-          ...prev,
-          kanjiMastery: {
-            ...prev.kanjiMastery,
-            [action.itemId]: recordKanjiAnswer(
-              prev.kanjiMastery[action.itemId],
-              action.kind,
-              action.correct,
-              Date.now(),
-            ),
-          },
-        }));
+        // kanji recall sessions (Type the Kanji, Reading Practice) feed the
+        // same progress stores as graded rounds: per-kind mastery,
+        // seen-correct on success, and — only when the caller supplies an
+        // explicit SRS objective — the Leitner schedule. Guided exposure
+        // (LearnScreen self-grading) omits `objective` so it updates mastery
+        // without pretending a specific recall skill was assessed.
+        const now = Date.now();
+        setSave((prev) => {
+          const kanjiSeen = prev.seenCorrect["kanji-n5"] ?? [];
+          const seenCorrect =
+            action.correct && !kanjiSeen.includes(action.itemId)
+              ? { ...prev.seenCorrect, "kanji-n5": [...kanjiSeen, action.itemId] }
+              : prev.seenCorrect;
+          const mastery =
+            seenCorrect === prev.seenCorrect
+              ? prev.mastery
+              : {
+                  ...prev.mastery,
+                  "kanji-n5": Math.round(
+                    ((seenCorrect["kanji-n5"]?.length ?? 0) / quizTotal("kanji-n5")) * 100,
+                  ),
+                };
+          return {
+            ...prev,
+            seenCorrect,
+            mastery,
+            kanjiMastery: {
+              ...prev.kanjiMastery,
+              [action.itemId]: recordKanjiAnswer(
+                prev.kanjiMastery[action.itemId],
+                action.kind,
+                action.correct,
+                now,
+              ),
+            },
+            reviewSchedule: action.objective
+              ? withReviewRecord(
+                  prev.reviewSchedule,
+                  "kanji-n5",
+                  action.itemId,
+                  action.objective,
+                  action.correct,
+                  now,
+                )
+              : prev.reviewSchedule,
+          };
+        });
       } else if (action.type === "timeout") {
         playSfx("wrong");
         navigator.vibrate?.([40, 60, 40]);
@@ -413,17 +452,20 @@ export function GameApp() {
 
   // mastery: mark items answered correctly at least once; kanji/kana get
   // per-item level tracking. Flashcard answers carry originDeckId so mixed
-  // sessions credit the deck each card actually belongs to.
+  // sessions credit the deck each card actually belongs to. Flashcard grades
+  // also feed the Leitner review schedule (SaveData.reviewSchedule).
   useEffect(() => {
     const fresh = state.answers.slice(answersSeen.current);
     answersSeen.current = state.answers.length;
     if (fresh.length === 0) return;
+    const isFlashcardRound = state.mode === "flashcards";
     setSave((prev) => {
       const seenCorrect = { ...prev.seenCorrect };
       const mastery = { ...prev.mastery };
       const kanjiMastery = { ...prev.kanjiMastery };
       const kanaMastery = { ...prev.kanaMastery };
       const vocabMastery = { ...prev.vocabMastery };
+      let reviewSchedule = isFlashcardRound ? { ...prev.reviewSchedule } : prev.reviewSchedule;
       const byDeck = new Map<DeckId, typeof fresh>();
       for (const answer of fresh) {
         const deckId = answer.originDeckId ?? state.deckId;
@@ -434,6 +476,20 @@ export function GameApp() {
       }
       const now = Date.now();
       for (const [deckId, records] of byDeck) {
+        if (isFlashcardRound) {
+          for (const answer of records) {
+            // per-objective SRS key; withReviewRecord migrates legacy
+            // `${deckId}:${itemId}` records into the first objective slot
+            reviewSchedule = withReviewRecord(
+              reviewSchedule,
+              deckId,
+              answer.itemId,
+              answer.objective,
+              answer.isCorrect,
+              now,
+            );
+          }
+        }
         const seen = [...(seenCorrect[deckId] ?? [])];
         let seenChanged = false;
         for (const answer of records) {
@@ -474,9 +530,9 @@ export function GameApp() {
           }
         }
       }
-      return { ...prev, seenCorrect, mastery, kanjiMastery, kanaMastery, vocabMastery };
+      return { ...prev, seenCorrect, mastery, kanjiMastery, kanaMastery, vocabMastery, reviewSchedule };
     });
-  }, [state.answers, state.deckId]);
+  }, [state.answers, state.deckId, state.mode]);
 
   // multiplayer match answers credit solo seen/mastery progress once per match
   const handleMpAnswers = useCallback((deckId: string, records: MpAnswerRecord[]) => {
@@ -623,6 +679,11 @@ export function GameApp() {
         } else if (event.key === "Escape") {
           dispatch({ type: "exitToLobby" });
         }
+      } else if (state.screen === "jlptN5") {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          dispatch({ type: "exitToLobby" });
+        }
       } else if (state.screen === "mpPracticeDone") {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -714,9 +775,9 @@ export function GameApp() {
             )}
             {state.screen === "typer" && (
               <TypeRomajiScreen
-                key={`${state.deckId}:${state.includeDakuten}`}
+                key={`${state.deckId}:${state.kanaTypes.join(",")}`}
                 deckId={state.deckId}
-                includeDakuten={state.includeDakuten}
+                kanaTypes={state.kanaTypes}
                 dispatch={dispatch}
                 onSession={handleTyperSession}
               />
@@ -745,6 +806,9 @@ export function GameApp() {
               <FlashcardSetupScreen state={state} dispatch={dispatch} save={save} />
             )}
             {state.screen === "flashcards" && <FlashcardScreen state={state} dispatch={dispatch} />}
+            {state.screen === "jlptN5" && (
+              <JlptN5Screen state={state} dispatch={dispatch} save={save} />
+            )}
             {state.screen === "progress" && (
               <ProgressScreen state={state} dispatch={dispatch} save={save} />
             )}

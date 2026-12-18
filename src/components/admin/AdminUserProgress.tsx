@@ -63,7 +63,7 @@ function kanjiCounts(
 
 function computeDeckProgress(save: SaveData): DeckProgress[] {
   return DECK_IDS.map((deckId) => {
-    const entries = getDeckEntries(deckId, true);
+    const entries = getDeckEntries(deckId);
     const deck = getDeck(deckId);
     const ids = new Set<string>();
     for (const entry of entries) {

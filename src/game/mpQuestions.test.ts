@@ -255,10 +255,14 @@ describe("settings descriptions", () => {
     expect(describeMpContent("hiragana", { kanaTypes: ["basic"] })).toBe("Basic kana");
     expect(
       describeMpContent("hiragana", {
-        kanaTypes: ["basic", "dakuten", "handakuten", "yoon"],
+        kanaTypes: ["basic", "dakuten", "handakuten", "yoon", "extended"],
       }),
     ).toBeNull();
-    // three of four categories is a real restriction now that yōon exists
+    // four of five categories is a real restriction now that extended exists
+    expect(
+      describeMpContent("hiragana", { kanaTypes: ["basic", "dakuten", "handakuten", "yoon"] }),
+    ).toBe("Basic kana + Dakuten (゛) + Handakuten (゜) + Yōon (きゃ…)");
+    // three of five categories is a real restriction now that yōon exists
     expect(describeMpContent("hiragana", { kanaTypes: ["basic", "dakuten", "handakuten"] })).toBe(
       "Basic kana + Dakuten (゛) + Handakuten (゜)",
     );

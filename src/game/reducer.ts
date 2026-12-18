@@ -1,6 +1,8 @@
 import {
+  ALL_KANA_TYPES,
   buildQuestions,
   getDeckEntries,
+  sanitizeKanaTypes,
   SURVIVAL_MAX_LIVES,
   SURVIVAL_TARGET_CORRECT,
 } from "../data/decks";
@@ -45,6 +47,7 @@ import type {
   DeckId,
   FlashcardConfig,
   GameMode,
+  KanaPoolType,
   RoundConfig,
   RoundMode,
   Screen,
@@ -61,8 +64,10 @@ export function defaultFlashcardConfig(deckId: FlashcardConfig["deckId"]): Flash
     customSetId: null,
     questionKind: null,
     challengeMode: "flip",
+    direction: "standard",
     sessionSize: "all",
     autoSpeak: true,
+    itemIds: null,
   };
 }
 
@@ -74,7 +79,7 @@ function initialState(): AppState {
     mode: null,
     challenge: null,
     listenKind: "meaning",
-    includeDakuten: true,
+    kanaTypes: [...ALL_KANA_TYPES],
     studyFilter: null,
     studyIds: null,
     selectedEntryId: null,
@@ -117,6 +122,7 @@ function initialState(): AppState {
     flashcardFrom: null,
     kanaMastery: {},
     vocabMastery: {},
+    reviewSchedule: {},
     historySessionId: null,
     adminUserId: null,
     adminSessionId: null,
@@ -137,13 +143,14 @@ function roundScreenFor(mode: GameMode | null): Screen {
 /** State slice the flashcard pool/card builders need. */
 function flashcardContext(state: AppState, now: number): FlashcardContext {
   return {
-    includeDakuten: state.includeDakuten,
+    kanaTypes: state.kanaTypes,
     kanjiMastery: state.kanjiMastery,
     kanaMastery: state.kanaMastery,
     vocabMastery: state.vocabMastery,
     seenCorrect: state.seenCorrect,
     customSets: state.customSets,
     customSelection: state.customSelection,
+    reviewSchedule: state.reviewSchedule,
     now,
   };
 }
@@ -188,7 +195,7 @@ function freshRound(state: AppState, now: number): AppState {
       deckId: state.deckId as DeckId,
       mode: state.mode as RoundMode,
       challenge: state.challenge,
-      includeDakuten: state.includeDakuten,
+      kanaTypes: state.kanaTypes,
       poolIds: config?.poolIds ?? null,
       questionKind: config?.questionKind ?? null,
       choiceCount: config?.choiceCount ?? 4,
@@ -300,7 +307,7 @@ function kanjiPackPool(state: AppState): string[] {
 function kanaWeakPool(state: AppState): string[] | null {
   if (!state.deckId || state.deckId === "kanji-n5") return null;
   const seen = new Set(state.seenCorrect[state.deckId] ?? []);
-  const weak = getDeckEntries(state.deckId, state.includeDakuten)
+  const weak = getDeckEntries(state.deckId, state.kanaTypes)
     .filter((entry) => !("quiz" in entry) || entry.quiz)
     .map((entry) => ("id" in entry ? entry.id : entry.character))
     .filter((id) => !seen.has(id));
@@ -441,6 +448,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         learnPrefs: action.save.learnPrefs,
         kanaMastery: action.save.kanaMastery,
         vocabMastery: action.save.vocabMastery,
+        kanaTypes: action.save.kanaTypes,
+        reviewSchedule: action.save.reviewSchedule,
         saveLoaded: true,
       };
 
@@ -456,6 +465,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         learnPrefs: action.save.learnPrefs,
         kanaMastery: action.save.kanaMastery,
         vocabMastery: action.save.vocabMastery,
+        kanaTypes: action.save.kanaTypes,
+        reviewSchedule: action.save.reviewSchedule,
       };
 
     case "navigate":
@@ -495,8 +506,16 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "setListenKind":
       return state.deckId === "kanji-n5" ? { ...state, listenKind: action.kind } : state;
 
-    case "setDakuten":
-      return { ...state, includeDakuten: action.include };
+    case "setKanaTypes": {
+      // keep at least one pool type — an empty/invalid selection is ignored
+      const types = Array.isArray(action.types)
+        ? action.types.filter((t): t is KanaPoolType =>
+            (ALL_KANA_TYPES as readonly string[]).includes(t),
+          )
+        : [];
+      if (types.length === 0) return state;
+      return { ...state, kanaTypes: sanitizeKanaTypes(types) };
+    }
 
     case "setStudyFilter":
       return { ...state, studyFilter: action.filter, studyIds: null };
@@ -741,9 +760,15 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "openFlashcardSetup": {
       // keep an existing config (e.g. returning from the summary screen);
-      // otherwise seed defaults — lobby opens on Mixed, deck opens on that deck
+      // otherwise seed defaults — deck opens on that deck, jlpt on kanji,
+      // lobby on Mixed. An explicit deckId always wins.
       const deckId: FlashcardConfig["deckId"] =
-        action.from === "deck" && state.deckId ? state.deckId : "mixed";
+        action.deckId ??
+        (action.from === "deck" && state.deckId
+          ? state.deckId
+          : action.from === "jlpt"
+            ? "kanji-n5"
+            : "mixed");
       return {
         ...state,
         screen: "flashcardSetup",
@@ -773,6 +798,24 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           mode: "flashcards",
           // mixed sessions carry no single deckId — per-card originDeckId
           // on each question drives mastery/seen attribution instead
+          deckId: config.deckId === "mixed" ? null : config.deckId,
+          flashcardConfig: config,
+        },
+        action.now,
+      );
+    }
+
+    case "reviewMissedFlashcards": {
+      // restart the flashcard round restricted to this session's missed
+      // itemIds — the end-of-batch review pass, not an in-session requeue
+      if (state.mode !== "flashcards" || state.mistakes.length === 0) return state;
+      const itemIds = [...new Set(state.mistakes.map((m) => m.itemId))];
+      const base = state.flashcardConfig ?? defaultFlashcardConfig(state.deckId ?? "mixed");
+      const config: FlashcardConfig = { ...base, itemIds, poolFilter: "all" };
+      return freshRound(
+        {
+          ...clearRoundFields(state),
+          mode: "flashcards",
           deckId: config.deckId === "mixed" ? null : config.deckId,
           flashcardConfig: config,
         },
@@ -815,6 +858,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         responseMs,
         kind: question.kind,
         originDeckId: question.originDeckId,
+        objective: question.objective,
       };
       return commitAnswerState(state, record, action.correct, -3);
     }
@@ -846,6 +890,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         responseMs,
         kind: recallTextKind(question, action.value),
         originDeckId: question.originDeckId,
+        objective: question.objective,
       };
       return commitAnswerState(state, record, isCorrect, -2);
     }
@@ -881,6 +926,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         responseMs,
         kind: question.kind,
         originDeckId: question.originDeckId,
+        objective: question.objective,
       };
       return commitAnswerState(state, record, isCorrect, action.optionIndex);
     }
@@ -908,6 +954,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         isCorrect: false,
         responseMs: state.roundConfig?.timerMs ?? 0,
         kind: question.kind,
+        objective: question.objective,
       };
       const isSurvival = state.mode === "survival";
       return {

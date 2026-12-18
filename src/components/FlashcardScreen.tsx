@@ -121,13 +121,13 @@ export function FlashcardScreen({ state, dispatch }: FlashcardScreenProps) {
       if (event.key === " ") {
         event.preventDefault();
         if (!isType) onFlip();
-      } else if ((event.key === "s" || event.key === "S") && question.speak) {
+      } else if ((event.key === "s" || event.key === "S" || event.key === "a" || event.key === "A") && question.speak) {
         speakJapanese(question.speak);
       } else if (!isType && showingBack && !state.committed) {
-        if (event.key === "ArrowLeft") {
+        if (event.key === "ArrowLeft" || event.key === "1") {
           event.preventDefault();
           onGrade(false, -1);
-        } else if (event.key === "ArrowRight") {
+        } else if (event.key === "ArrowRight" || event.key === "2") {
           event.preventDefault();
           onGrade(true, 1);
         }
@@ -226,7 +226,8 @@ export function FlashcardScreen({ state, dispatch }: FlashcardScreenProps) {
               )}
               {!hintDone && (
                 <p className="flashcard-keys">
-                  <kbd>Space</kbd> flip · <kbd>←</kbd> Again · <kbd>→</kbd> Got it · <kbd>S</kbd> sound
+                  <kbd>Space</kbd> flip · <kbd>←</kbd>/<kbd>1</kbd> Again · <kbd>→</kbd>/<kbd>2</kbd>{" "}
+                  Got it · <kbd>S</kbd>/<kbd>A</kbd> sound
                 </p>
               )}
             </>

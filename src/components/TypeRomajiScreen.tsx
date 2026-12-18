@@ -30,7 +30,7 @@ import {
   TYPE_ROMAJI_COMPACT_COLUMNS,
 } from "../game/logic";
 import { buildTyperSession, type GameSessionRecord } from "../game/history";
-import type { AppAction, DeckId, TypeRomajiEntry } from "../types";
+import type { AppAction, DeckId, KanaPoolType, TypeRomajiEntry } from "../types";
 
 const COMPACT_QUERY = "(max-width: 639.98px)";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -153,7 +153,7 @@ function noServerSnapshot() {
 
 interface TypeRomajiScreenProps {
   deckId: DeckId | null;
-  includeDakuten: boolean;
+  kanaTypes: readonly KanaPoolType[];
   dispatch: (action: AppAction) => void;
   /** called once per finished/abandoned typer attempt for game history */
   onSession?: (record: GameSessionRecord) => void;
@@ -161,13 +161,13 @@ interface TypeRomajiScreenProps {
 
 export function TypeRomajiScreen({
   deckId,
-  includeDakuten,
+  kanaTypes,
   dispatch,
   onSession,
 }: TypeRomajiScreenProps) {
   const pool = useMemo(
-    () => (deckId ? buildTyperPool(deckId, includeDakuten) : []),
-    [deckId, includeDakuten],
+    () => (deckId ? buildTyperPool(deckId, kanaTypes) : []),
+    [deckId, kanaTypes],
   );
   const totalSeconds = deckId ? typeRomajiSeconds(deckId) : 0;
   const glyphLabel = deckId === "kanji-n5" ? "Kanji" : deckId ? getDeck(deckId).name : "Kana";
@@ -279,7 +279,7 @@ export function TypeRomajiScreen({
       onSessionRef.current(
         buildTyperSession({
           deckId,
-          includeDakuten,
+          kanaTypes,
           startedAt: session.startedAt,
           endedAt: Date.now(),
           status: "completed",
@@ -296,7 +296,7 @@ export function TypeRomajiScreen({
     state.order,
     state.answers,
     deckId,
-    includeDakuten,
+    kanaTypes,
     totalSeconds,
   ]);
 
@@ -315,7 +315,7 @@ export function TypeRomajiScreen({
         onSessionRef.current(
           buildTyperSession({
             deckId,
-            includeDakuten,
+            kanaTypes,
             startedAt: session.startedAt,
             endedAt: Date.now(),
             status: "abandoned",
@@ -327,7 +327,7 @@ export function TypeRomajiScreen({
         );
       }
     };
-  }, [deckId, includeDakuten, totalSeconds]);
+  }, [deckId, kanaTypes, totalSeconds]);
 
   // track the on-screen keyboard so the sticky bar clears it
   useEffect(() => {

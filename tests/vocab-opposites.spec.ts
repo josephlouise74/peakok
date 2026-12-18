@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { buildQuestions } from "../src/data/decks";
+import { ALL_KANA_TYPES, buildQuestions } from "../src/data/decks";
 import {
   buildFlashcardQuestions,
   resolveFlashcardPool,
@@ -63,7 +63,7 @@ test.describe("vocab-opposites — buildQuestions", () => {
     deckId: "vocab-opposites" as const,
     mode: "speedrun" as const,
     challenge: null,
-    includeDakuten: true,
+    kanaTypes: null,
   };
 
   test("speedrun builds 20 questions alternating JP→JP and EN→JP", () => {
@@ -122,7 +122,7 @@ test.describe("vocab-opposites — buildQuestions", () => {
 
 test.describe("vocab-opposites — flashcards", () => {
   const flashcardCtx = (): FlashcardContext => ({
-    includeDakuten: true,
+    kanaTypes: ALL_KANA_TYPES,
     kanjiMastery: {},
     kanaMastery: {},
     vocabMastery: {},
@@ -137,8 +137,10 @@ test.describe("vocab-opposites — flashcards", () => {
     customSetId: null,
     questionKind: null,
     challengeMode: "flip",
+    direction: "standard",
     sessionSize: "all",
     autoSpeak: false,
+    itemIds: null,
     ...patch,
   });
 

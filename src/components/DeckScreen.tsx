@@ -1,8 +1,15 @@
 "use client";
 
 import { BookOpen, Flame, Heart, Keyboard, Layers, ListChecks, type LucideIcon } from "lucide-react";
-import { DECKS, getBasicCount, getDeck, SPEEDRUN_QUESTION_COUNT } from "../data/decks";
+import {
+  DECKS,
+  getDeck,
+  isKanaDeckId,
+  kanaPoolCount,
+  SPEEDRUN_QUESTION_COUNT,
+} from "../data/decks";
 import { buildTyperPool } from "../data/typer";
+import { KanaPoolSelector } from "./KanaPoolSelector";
 import type { AppAction, AppState, GameMode, KanjiChallenge, SaveData } from "../types";
 
 interface DeckScreenProps {
@@ -32,10 +39,8 @@ function bestFor(save: SaveData, deckId: string, mode: GameMode, challenge: Kanj
 
 export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
   const deck = state.deckId ? getDeck(state.deckId) : DECKS[0];
-  const isKana = deck.id === "hiragana" || deck.id === "katakana";
-  const basicCount = isKana ? getBasicCount(deck.id) : deck.count;
-  const fullCount = isKana ? deck.quizCount : deck.count;
-  const effectiveCount = state.includeDakuten ? fullCount : basicCount;
+  const isKana = isKanaDeckId(deck.id);
+  const effectiveCount = isKana ? kanaPoolCount(deck.id, state.kanaTypes) : deck.quizCount;
 
   return (
     <main className="screen">
@@ -91,27 +96,14 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
         </section>
       )}
 
-      {deck.hasDakutenToggle && (
+      {deck.hasDakutenToggle && deck.id && (
         <section className="option-group">
           <h2>Quiz pool</h2>
-          <div className="segmented" role="group" aria-label="Include dakuten">
-            <button
-              type="button"
-              className={`segmented__btn${!state.includeDakuten ? " is-active" : ""}`}
-              aria-pressed={!state.includeDakuten}
-              onClick={() => dispatch({ type: "setDakuten", include: false })}
-            >
-              Basic · {basicCount}
-            </button>
-            <button
-              type="button"
-              className={`segmented__btn${state.includeDakuten ? " is-active" : ""}`}
-              aria-pressed={state.includeDakuten}
-              onClick={() => dispatch({ type: "setDakuten", include: true })}
-            >
-              + Dakuten · {fullCount}
-            </button>
-          </div>
+          <KanaPoolSelector
+            deckIds={[deck.id]}
+            kanaTypes={state.kanaTypes}
+            onChange={(types) => dispatch({ type: "setKanaTypes", types })}
+          />
         </section>
       )}
 
@@ -151,7 +143,7 @@ export function DeckScreen({ state, dispatch, save }: DeckScreenProps) {
           const best = bestFor(save, deck.id, mode, deck.hasChallengeChoice ? state.challenge : null);
           const modeDescription =
             mode === "typeRomaji"
-              ? `Type romaji for ${buildTyperPool(deck.id, state.includeDakuten).length} entries`
+              ? `Type romaji for ${buildTyperPool(deck.id, state.kanaTypes).length} entries`
               : description;
           return (
             <button

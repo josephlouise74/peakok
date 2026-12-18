@@ -49,7 +49,9 @@ function backAction(state: AppState): AppAction {
     case "flashcardSetup":
       return state.flashcardFrom === "deck"
         ? { type: "navigate", screen: "deck" }
-        : { type: "exitToLobby" };
+        : state.flashcardFrom === "jlpt"
+          ? { type: "navigate", screen: "jlptN5" }
+          : { type: "exitToLobby" };
     case "flashcards":
     case "quiz":
     case "survival":

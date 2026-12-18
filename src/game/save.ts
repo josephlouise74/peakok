@@ -1,7 +1,18 @@
+import { ALL_KANA_TYPES, sanitizeKanaTypes } from "../data/decks";
 import { DEFAULT_PACK_SIZE } from "../data/packs";
 import { sanitizeCustomSets, sanitizeKanjiIds } from "../data/customSets";
 import { currentSaveKey } from "./owner";
-import type { DeckId, KanaItemMastery, LearnPrefs, PackSize, SaveData, ThemePref } from "../types";
+import { SRS_INTERVALS_DAYS } from "./srs";
+import type {
+  DeckId,
+  KanaItemMastery,
+  KanaPoolType,
+  LearnPrefs,
+  PackSize,
+  ReviewRecord,
+  SaveData,
+  ThemePref,
+} from "../types";
 
 export const SAVE_KEY = "pekok-save-v1";
 
@@ -31,6 +42,8 @@ export function defaultSave(): SaveData {
     learnPrefs: { sessionSize: "all", order: "inOrder" },
     kanaMastery: {},
     vocabMastery: {},
+    kanaTypes: [...ALL_KANA_TYPES],
+    reviewSchedule: {},
   };
 }
 
@@ -134,7 +147,48 @@ function mergeSave(raw: unknown): SaveData {
     vocabMastery: isRecord(raw.vocabMastery)
       ? (raw.vocabMastery as Record<string, KanaItemMastery>)
       : base.vocabMastery,
+    // missing/corrupt selections fall back to the full pool so older saves
+    // keep working unchanged
+    kanaTypes: sanitizeKanaTypes(raw.kanaTypes) as KanaPoolType[],
+    reviewSchedule: sanitizeReviewSchedule(raw.reviewSchedule),
   };
+}
+
+/** Keep only well-formed review records; corrupt entries are dropped so a
+ *  bad blob can never poison scheduling. */
+function sanitizeReviewSchedule(raw: unknown): SaveData["reviewSchedule"] {
+  const out: SaveData["reviewSchedule"] = {};
+  if (!isRecord(raw)) return out;
+  const maxInterval = SRS_INTERVALS_DAYS[SRS_INTERVALS_DAYS.length - 1];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isRecord(value)) continue;
+    const { stage, intervalDays, dueAt, lastReviewedAt, reviews, lapses } = value;
+    if (
+      typeof stage !== "number" ||
+      typeof intervalDays !== "number" ||
+      typeof dueAt !== "number" ||
+      typeof lastReviewedAt !== "number" ||
+      typeof reviews !== "number" ||
+      typeof lapses !== "number" ||
+      !Number.isFinite(dueAt) ||
+      stage < 0 ||
+      stage >= SRS_INTERVALS_DAYS.length ||
+      intervalDays < 0 ||
+      intervalDays > maxInterval
+    ) {
+      continue;
+    }
+    const record: ReviewRecord = {
+      stage: Math.floor(stage),
+      intervalDays,
+      dueAt,
+      lastReviewedAt,
+      reviews: Math.max(0, Math.floor(reviews)),
+      lapses: Math.max(0, Math.floor(lapses)),
+    };
+    out[key] = record;
+  }
+  return out;
 }
 
 /** Sanitize an unknown blob (localStorage or cloud jsonb) into SaveData. */

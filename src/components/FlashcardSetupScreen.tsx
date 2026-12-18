@@ -2,15 +2,17 @@
 
 import { useMemo } from "react";
 import { Play } from "lucide-react";
-import { DECKS, getDeck, getBasicCount } from "../data/decks";
+import { DECKS, getDeck } from "../data/decks";
 import { resolveFlashcardPool, type FlashcardContext } from "../game/flashcards";
 import { defaultFlashcardConfig } from "../game/reducer";
+import { KanaPoolSelector } from "./KanaPoolSelector";
 import type {
   AppAction,
   AppState,
   FlashcardChallengeMode,
   FlashcardConfig,
   FlashcardDeckId,
+  FlashcardDirection,
   FlashcardPoolFilter,
   FlashcardSessionSize,
   PackQuizKind,
@@ -25,9 +27,16 @@ interface FlashcardSetupScreenProps {
 
 const POOL_FILTERS: { value: FlashcardPoolFilter; label: string; kanjiOnly?: boolean }[] = [
   { value: "all", label: "All cards" },
+  { value: "due", label: "Due for review" },
   { value: "unmastered", label: "Unmastered" },
   { value: "weak", label: "Weak / unseen" },
   { value: "custom", label: "Custom set", kanjiOnly: true },
+];
+
+const DIRECTIONS: { value: FlashcardDirection; label: string; hint: string }[] = [
+  { value: "standard", label: "Item → answer", hint: "Kana → romaji · kanji → meaning" },
+  { value: "reverse", label: "Answer → item", hint: "Romaji → kana · meaning → kanji" },
+  { value: "mixed", label: "Mixed", hint: "Both directions in one session" },
 ];
 
 const QUESTION_TYPES: { value: PackQuizKind; label: string }[] = [
@@ -61,22 +70,26 @@ export function FlashcardSetupScreen({ state, dispatch, save }: FlashcardSetupSc
 
   const ctx = useMemo<FlashcardContext>(
     () => ({
-      includeDakuten: state.includeDakuten,
+      kanaTypes: state.kanaTypes,
       kanjiMastery: save.kanjiMastery,
       kanaMastery: save.kanaMastery,
       vocabMastery: save.vocabMastery,
       seenCorrect: save.seenCorrect,
       customSets: save.customSets,
       customSelection: save.customSelection,
+      reviewSchedule: save.reviewSchedule,
+      // `now` omitted: isDueForReview falls back to Date.now() inside the
+      // pool resolver — keeps impure calls out of render
     }),
     [
-      state.includeDakuten,
+      state.kanaTypes,
       save.kanjiMastery,
       save.kanaMastery,
       save.vocabMastery,
       save.seenCorrect,
       save.customSets,
       save.customSelection,
+      save.reviewSchedule,
     ],
   );
 
@@ -109,7 +122,9 @@ export function FlashcardSetupScreen({ state, dispatch, save }: FlashcardSetupSc
           dispatch(
             state.flashcardFrom === "deck"
               ? { type: "navigate", screen: "deck" }
-              : { type: "exitToLobby" },
+              : state.flashcardFrom === "jlpt"
+                ? { type: "navigate", screen: "jlptN5" }
+                : { type: "exitToLobby" },
           )
         }
       >
@@ -214,6 +229,28 @@ export function FlashcardSetupScreen({ state, dispatch, save }: FlashcardSetupSc
       )}
 
       <section className="option-group">
+        <h2>Direction</h2>
+        <div className="segmented segmented--wrap" role="group" aria-label="Card direction">
+          {DIRECTIONS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              className={`segmented__btn${config.direction === value ? " is-active" : ""}`}
+              aria-pressed={config.direction === value}
+              onClick={() => patch({ direction: value })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="deck-note">
+          {DIRECTIONS.find((d) => d.value === config.direction)?.hint}
+          {config.challengeMode === "type" &&
+            " — type mode always asks item → answer."}
+        </p>
+      </section>
+
+      <section className="option-group">
         <h2>Challenge</h2>
         <div className="segmented" role="group" aria-label="Challenge mode">
           {CHALLENGE_MODES.map(({ value, label }) => (
@@ -282,24 +319,20 @@ export function FlashcardSetupScreen({ state, dispatch, save }: FlashcardSetupSc
       {hasKana && (
         <section className="option-group">
           <h2>Kana pool</h2>
-          <div className="segmented" role="group" aria-label="Include dakuten">
-            <button
-              type="button"
-              className={`segmented__btn${!state.includeDakuten ? " is-active" : ""}`}
-              aria-pressed={!state.includeDakuten}
-              onClick={() => dispatch({ type: "setDakuten", include: false })}
-            >
-              Basic · {config.deckId === "hiragana" ? getBasicCount("hiragana") : config.deckId === "katakana" ? getBasicCount("katakana") : "46+46"}
-            </button>
-            <button
-              type="button"
-              className={`segmented__btn${state.includeDakuten ? " is-active" : ""}`}
-              aria-pressed={state.includeDakuten}
-              onClick={() => dispatch({ type: "setDakuten", include: true })}
-            >
-              + Dakuten · {config.deckId === "hiragana" ? getDeck("hiragana").quizCount : config.deckId === "katakana" ? getDeck("katakana").quizCount : "71+71"}
-            </button>
-          </div>
+          <KanaPoolSelector
+            deckIds={
+              config.deckId === "mixed"
+                ? ["hiragana", "katakana"]
+                : config.deckId === "hiragana" || config.deckId === "katakana"
+                  ? [config.deckId]
+                  : []
+            }
+            kanaTypes={state.kanaTypes}
+            onChange={(types) => dispatch({ type: "setKanaTypes", types })}
+          />
+          {config.deckId === "mixed" && (
+            <p className="deck-note">Applies to both the hiragana and katakana decks.</p>
+          )}
         </section>
       )}
 

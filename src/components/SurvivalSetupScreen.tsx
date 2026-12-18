@@ -61,18 +61,18 @@ export function SurvivalSetupScreen({ state, dispatch, save }: SurvivalSetupScre
     if (state.deckId === "vocab-opposites") {
       if (prefs.pool === "weak") {
         const weak = weakVocabOppositeIds(save.vocabMastery);
-        return weak.length > 0 ? weak.length : getDeckEntries("vocab-opposites", true).length;
+        return weak.length > 0 ? weak.length : getDeckEntries("vocab-opposites").length;
       }
-      return getDeckEntries("vocab-opposites", true).length;
+      return getDeckEntries("vocab-opposites").length;
     }
     if (prefs.pool === "weak" && state.deckId) {
       const seen = new Set(save.seenCorrect[state.deckId] ?? []);
-      return getDeckEntries(state.deckId, state.includeDakuten).filter(
+      return getDeckEntries(state.deckId, state.kanaTypes).filter(
         (entry) => (!("quiz" in entry) || entry.quiz) && !seen.has("id" in entry ? entry.id : entry.character),
       ).length;
     }
-    return state.deckId ? getDeckEntries(state.deckId, state.includeDakuten).filter((e) => !("quiz" in e) || e.quiz).length : 0;
-  }, [isKanji, prefs, packs, levels, state.selectedPack, state.customSelection, state.deckId, state.includeDakuten, save]);
+    return state.deckId ? getDeckEntries(state.deckId, state.kanaTypes).filter((e) => !("quiz" in e) || e.quiz).length : 0;
+  }, [isKanji, prefs, packs, levels, state.selectedPack, state.customSelection, state.deckId, state.kanaTypes, save]);
 
   const poolOptions = POOL_OPTIONS.filter((option) => isKanji || !option.kanjiOnly);
   const poolLabel = POOL_OPTIONS.find((option) => option.value === prefs.pool)?.label ?? prefs.pool;

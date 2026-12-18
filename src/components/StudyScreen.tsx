@@ -60,19 +60,28 @@ function KanaDetail({ entry }: { entry: KanaEntry }) {
               ? "Handakuten"
               : entry.type === "yoon"
                 ? "Yōon"
-                : "Study only"}
+                : entry.type === "extended"
+                  ? "Extended"
+                  : "Study only"}
         {entry.row ? ` · ${entry.row}-row` : ""}
       </p>
     </div>
   );
 }
 
+const KANA_TYPE_TAGS: Partial<Record<KanaEntry["type"], string>> = {
+  dakuten: "Dakuten",
+  handakuten: "Handakuten",
+  yoon: "Yōon",
+  extended: "Extended",
+};
+
 export function StudyScreen({ state, dispatch }: StudyScreenProps) {
   const deck = state.deckId ? getDeck(state.deckId) : null;
 
   const entries = useMemo(() => {
     if (!state.deckId) return [];
-    let list = [...getDeckEntries(state.deckId, state.includeDakuten)];
+    let list = [...getDeckEntries(state.deckId, state.kanaTypes)];
     if (state.studyIds) {
       const wanted = new Set(state.studyIds);
       list = list.filter((entry) => wanted.has(entryKey(entry)));
@@ -85,7 +94,7 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
       }
     }
     return list;
-  }, [state.deckId, state.includeDakuten, state.studyIds, state.studyFilter]);
+  }, [state.deckId, state.kanaTypes, state.studyIds, state.studyFilter]);
 
   const selected = entries.find((entry) => entryKey(entry) === state.selectedEntryId) ?? null;
 
@@ -94,11 +103,11 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
     if (state.deckId === "kanji-n5") return [...KANJI_CATEGORIES];
     if (state.deckId === "vocab-opposites") return [...VOCAB_OPPOSITE_CATEGORIES];
     const rows = new Set<string>();
-    for (const entry of getDeckEntries(state.deckId, state.includeDakuten)) {
+    for (const entry of getDeckEntries(state.deckId, state.kanaTypes)) {
       if (isKana(entry) && entry.row) rows.add(entry.row);
     }
     return ROW_ORDER.filter((row) => rows.has(row));
-  }, [state.deckId, state.includeDakuten, state.studyIds]);
+  }, [state.deckId, state.kanaTypes, state.studyIds]);
 
   const activeFilter = state.studyFilter;
 
@@ -167,6 +176,9 @@ export function StudyScreen({ state, dispatch }: StudyScreenProps) {
                     <>
                       <span className="study-card__glyph font-kana">{entry.kana}</span>
                       <span className="study-card__sub">{entry.romaji}</span>
+                      {KANA_TYPE_TAGS[entry.type] && (
+                        <span className="study-card__tag">{KANA_TYPE_TAGS[entry.type]}</span>
+                      )}
                     </>
                   ) : isVocabOppositeEntry(entry) ? (
                     <>
