@@ -9,7 +9,10 @@ export const CONSENT_DENIED_STATE = {
   origins: [
     {
       origin: "http://localhost:3000",
-      localStorage: [{ name: "pekok-consent-v1", value: "denied" }],
+      localStorage: [
+        { name: "pekok-consent-v1", value: "denied" },
+        { name: "pekok-notice-dismissed-v1", value: "true" },
+      ],
     },
   ],
 };

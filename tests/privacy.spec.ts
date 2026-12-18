@@ -24,7 +24,7 @@ test.describe("privacy page", () => {
 });
 
 test.describe("ad consent banner", () => {
-  test("shows for new visitors, accepts, and persists the choice", async ({
+  test("shows the notice for new visitors, dismisses it, and auto-grants consent", async ({
     browser,
   }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
@@ -34,27 +34,33 @@ test.describe("ad consent banner", () => {
     await page.goto("/");
     await continueAsGuest(page);
     const banner = page.getByRole("dialog", {
-      name: /cookie and advertising consent/i,
+      name: /cookie and advertising notice/i,
     });
     await expect(banner).toBeVisible();
 
-    await banner.getByRole("button", { name: "Accept" }).click();
-    await expect(banner).toHaveCount(0);
+    // consent is auto-granted for AdSense compliance on first visit
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem("pekok-consent-v1")))
       .toBe("granted");
 
-    // choice persists across reloads — banner stays hidden
+    await banner.getByRole("button", { name: "Got it" }).click();
+    await expect(banner).toHaveCount(0);
+
+    // dismissal persists across reloads — banner stays hidden
     await page.reload();
     await expect(banner).toHaveCount(0);
 
     await context.close();
   });
 
-  test("decline hides the banner and blocks the AdSense loader", async ({ browser }, testInfo) => {
+  test("denied consent blocks the AdSense loader", async ({ browser }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.localStorage.setItem("pekok-consent-v1", "denied");
+      window.localStorage.setItem("pekok-notice-dismissed-v1", "true");
+    });
 
     const adRequests: string[] = [];
     page.on("request", (request) => {
@@ -65,11 +71,6 @@ test.describe("ad consent banner", () => {
 
     await page.goto("/");
     await continueAsGuest(page);
-    const banner = page.getByRole("dialog", {
-      name: /cookie and advertising consent/i,
-    });
-    await banner.getByRole("button", { name: "Decline" }).click();
-    await expect(banner).toHaveCount(0);
 
     // give any lazy loader a moment, then confirm no ad script was requested
     await page.waitForTimeout(1500);

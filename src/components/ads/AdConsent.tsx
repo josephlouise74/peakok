@@ -2,31 +2,34 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { getConsent, setConsent, subscribeConsent, dismissNotice, isNoticeDismissed, type ConsentChoice } from "./consent";
-
-const getServerConsent = (): ConsentChoice | null => null;
+import { getConsent, setConsent, dismissNotice, isNoticeDismissed, NOTICE_EVENT } from "./consent";
 
 /**
  * Cookie/ad-consent banner. Auto-accepts consent for AdSense compliance while
  * showing a dismissible notice. Fixed to bottom so it never shifts game layout.
  */
 export function AdConsent() {
-  const choice = useSyncExternalStore(subscribeConsent, getConsent, getServerConsent);
   const noticeDismissed = useSyncExternalStore(
     (cb) => {
       window.addEventListener("storage", cb);
-      return () => window.removeEventListener("storage", cb);
+      window.addEventListener(NOTICE_EVENT, cb);
+      return () => {
+        window.removeEventListener("storage", cb);
+        window.removeEventListener(NOTICE_EVENT, cb);
+      };
     },
     isNoticeDismissed,
     () => false,
   );
 
-  // Auto-accept consent on first visit for AdSense to work immediately
+  // Auto-accept consent on first visit for AdSense to work immediately.
+  // Reads localStorage directly: during hydration `choice` is briefly the
+  // server snapshot (null), which must not overwrite a stored "denied".
   useEffect(() => {
-    if (choice === null) {
+    if (getConsent() === null) {
       setConsent("granted");
     }
-  }, [choice]);
+  }, []);
 
   // Show dismissible notice if notice hasn't been dismissed yet
   if (noticeDismissed) return null;

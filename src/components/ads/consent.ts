@@ -1,6 +1,7 @@
 export const CONSENT_KEY = "pekok-consent-v1";
 export const NOTICE_DISMISSED_KEY = "pekok-notice-dismissed-v1";
 export const CONSENT_EVENT = "pekok:consent-change";
+export const NOTICE_EVENT = "pekok:notice-change";
 
 export type ConsentChoice = "granted" | "denied";
 
@@ -38,6 +39,7 @@ export function dismissNotice(): void {
   } catch {
     // storage unavailable (private mode)
   }
+  window.dispatchEvent(new Event(NOTICE_EVENT));
 }
 
 /** useSyncExternalStore subscription for consent changes (same-tab event + cross-tab storage). */
