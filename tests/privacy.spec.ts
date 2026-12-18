@@ -64,7 +64,7 @@ test.describe("advertising consent", () => {
     await context.close();
   });
 
-  test("accept stores granted consent and loads the ad script", async ({ browser }, testInfo) => {
+  test("accept stores granted consent and granular prefs", async ({ browser }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
     const { context, page } = await freshPage(browser);
 

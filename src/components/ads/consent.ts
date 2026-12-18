@@ -17,6 +17,15 @@ export const DEFAULT_AD_PREFS: AdPrefs = { personalized: true, measurement: true
 export type AdMode = "none" | "non-personalized" | "personalized";
 
 /**
+ * Global ad-delivery kill switch. Advertising stays fully disabled until a
+ * Google-certified CMP (Privacy & Messaging) is configured in the AdSense
+ * dashboard AND this flag is explicitly enabled at build time. The custom
+ * consent dialog alone is not a certified CMP and cannot authorize
+ * personalized ads for EEA/UK/CH traffic. Default: off.
+ */
+export const ADS_DELIVERY_ENABLED = process.env.NEXT_PUBLIC_ADS_ENABLED === "true";
+
+/**
  * Resolves the actual ad-serving mode for a consent state + preferences.
  *
  * - Any ad request needs measurement cookies (frequency capping, fraud
