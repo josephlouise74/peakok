@@ -1,9 +1,18 @@
 export const CONSENT_KEY = "pekok-consent-v1";
-export const NOTICE_DISMISSED_KEY = "pekok-notice-dismissed-v1";
+export const PREFS_KEY = "pekok-ads-prefs-v1";
 export const CONSENT_EVENT = "pekok:consent-change";
-export const NOTICE_EVENT = "pekok:notice-change";
+export const OPEN_SETTINGS_EVENT = "pekok:open-privacy-settings";
 
 export type ConsentChoice = "granted" | "denied";
+
+export interface AdPrefs {
+  /** serve personalized ads */
+  personalized: boolean;
+  /** allow ad measurement/analytics cookies */
+  measurement: boolean;
+}
+
+export const DEFAULT_AD_PREFS: AdPrefs = { personalized: true, measurement: true };
 
 export function getConsent(): ConsentChoice | null {
   if (typeof window === "undefined") return null;
@@ -24,22 +33,28 @@ export function setConsent(choice: ConsentChoice): void {
   window.dispatchEvent(new Event(CONSENT_EVENT));
 }
 
-export function isNoticeDismissed(): boolean {
-  if (typeof window === "undefined") return false;
+export function getAdPrefs(): AdPrefs {
+  if (typeof window === "undefined") return DEFAULT_AD_PREFS;
   try {
-    return window.localStorage.getItem(NOTICE_DISMISSED_KEY) === "true";
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_AD_PREFS;
+    const parsed = JSON.parse(raw) as Partial<AdPrefs>;
+    return {
+      personalized: parsed.personalized !== false,
+      measurement: parsed.measurement !== false,
+    };
   } catch {
-    return false;
+    return DEFAULT_AD_PREFS;
   }
 }
 
-export function dismissNotice(): void {
+export function setAdPrefs(prefs: AdPrefs): void {
   try {
-    window.localStorage.setItem(NOTICE_DISMISSED_KEY, "true");
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
-    // storage unavailable (private mode)
+    // storage unavailable
   }
-  window.dispatchEvent(new Event(NOTICE_EVENT));
+  window.dispatchEvent(new Event(CONSENT_EVENT));
 }
 
 /** useSyncExternalStore subscription for consent changes (same-tab event + cross-tab storage). */
@@ -50,4 +65,15 @@ export function subscribeConsent(onStoreChange: () => void): () => void {
     window.removeEventListener(CONSENT_EVENT, onStoreChange);
     window.removeEventListener("storage", onStoreChange);
   };
+}
+
+/** Ask the mounted consent manager to reopen the preferences dialog
+ *  (used by the Privacy page's Advertising preferences entry point). */
+export function openPrivacySettings(): void {
+  window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
+}
+
+export function subscribeOpenSettings(onStoreChange: () => void): () => void {
+  window.addEventListener(OPEN_SETTINGS_EVENT, onStoreChange);
+  return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onStoreChange);
 }

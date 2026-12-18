@@ -27,14 +27,29 @@ function ensureAdSenseScript(): void {
  * The `google-adsense-account` meta tag in the root layout stays unconditional
  * for AdSense site verification.
  */
+function removeAdSenseScript(): void {
+  // Best-effort revocation: drop the tag so no further loads are triggered.
+  // Requests already made by a loaded adsbygoogle runtime cannot be undone.
+  document.getElementById(SCRIPT_ID)?.remove();
+  scriptRequested = false;
+}
+
 export function AdSenseScript() {
   useEffect(() => {
     const sync = () => {
-      if (getConsent() === "granted") ensureAdSenseScript();
+      if (getConsent() === "granted") {
+        ensureAdSenseScript();
+      } else {
+        removeAdSenseScript();
+      }
     };
     sync();
     window.addEventListener(CONSENT_EVENT, sync);
-    return () => window.removeEventListener(CONSENT_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(CONSENT_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
   }, []);
   return null;
 }

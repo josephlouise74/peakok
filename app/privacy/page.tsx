@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PrivacySettingsButton } from "../../src/components/ads/PrivacySettingsButton";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -102,16 +103,17 @@ export default function PrivacyPage() {
           >
             aboutads.info
           </a>
-          . You can also withdraw consent using the cookie banner&apos;s decline option or by
-          clearing site data in your browser.
+          . You can review or withdraw your advertising consent at any time using the button
+          below, or by clearing site data in your browser.
         </p>
+        <PrivacySettingsButton />
       </Section>
 
       <Section title="Advertising (Google AdSense)">
         <p>
           This site displays ads served by Google AdSense (publisher ID{" "}
           <code>{ADSENSE_PUBLISHER_ID}</code>). Ad requests are only made after you grant consent
-          via the cookie banner. Google may collect information such as your IP address, browser
+          in the privacy dialog. Google may collect information such as your IP address, browser
           type, and ad interactions to serve ads and prevent fraud. For details on how Google
           collects and uses data, see Google&apos;s{" "}
           <a
