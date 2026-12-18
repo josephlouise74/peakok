@@ -104,7 +104,9 @@ export default function PrivacyPage() {
             aboutads.info
           </a>
           . You can review or withdraw your advertising consent at any time using the button
-          below, or by clearing site data in your browser.
+          below. If you allow ads but turn off personalization, only non-personalized
+          (contextual) ads are served; turning off ad measurement disables ads entirely. You
+          can also clear site data in your browser.
         </p>
         <PrivacySettingsButton />
       </Section>

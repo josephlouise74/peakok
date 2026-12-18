@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ADSENSE_CLIENT_ID } from "./AdSenseScript";
-import { getConsent, subscribeConsent } from "./consent";
+import { adModeFor, getAdPrefs, getConsent, subscribeConsent } from "./consent";
 
 type AdFormat = "auto" | "fluid" | "rectangle" | "vertical" | "horizontal";
 
@@ -18,7 +18,10 @@ interface AdUnitProps {
 
 declare global {
   interface Window {
-    adsbygoogle?: unknown[];
+    adsbygoogle?: Array<unknown> & {
+      requestNonPersonalizedAds?: number;
+      pauseAdRequests?: number;
+    };
   }
 }
 
@@ -34,7 +37,18 @@ const getServerConsent = () => null;
 export function AdUnit({ slot, format = "auto", minHeight = 250, className }: AdUnitProps) {
   const choice = useSyncExternalStore(subscribeConsent, getConsent, getServerConsent);
   const pushedRef = useRef(false);
-  const granted = choice === "granted";
+  // Re-resolved on every consent/prefs change (setAdPrefs dispatches the same
+  // CONSENT_EVENT). "none" covers denied consent and any prefs combination
+  // that cannot be honored (e.g. measurement off).
+  const mode = adModeFor(choice, getAdPrefs());
+  const granted = mode !== "none";
+
+  // Google's documented per-page NPA flag — must be set before the ad request
+  // is pushed. Verified by `&npa=1` on the outgoing ad request.
+  useEffect(() => {
+    window.adsbygoogle = window.adsbygoogle || [];
+    window.adsbygoogle.requestNonPersonalizedAds = mode === "non-personalized" ? 1 : 0;
+  }, [mode]);
 
   useEffect(() => {
     if (!granted || pushedRef.current) return;

@@ -98,9 +98,11 @@ export function AdConsent() {
   };
 
   const savePrefs = () => {
-    const anyAllowed = prefs.personalized || prefs.measurement;
+    // Ads of any kind require measurement cookies, so consent is only granted
+    // when measurement is allowed; the personalized flag then selects the ad
+    // mode (see adModeFor). Turning everything off rejects ads entirely.
     setAdPrefs(prefs);
-    setConsent(anyAllowed ? "granted" : "denied");
+    setConsent(prefs.measurement ? "granted" : "denied");
     close();
   };
 
@@ -119,8 +121,9 @@ export function AdConsent() {
           <>
             <h2 className="text-lg font-semibold">Advertising preferences</h2>
             <p className="text-muted mt-2 text-sm">
-              Choose what advertising cookies Google AdSense may use on this site. Turning
-              everything off is the same as rejecting ads.
+              Choose what advertising cookies Google AdSense may use on this site. Turning off
+              personalized ads serves non-personalized ads instead; turning off ad measurement
+              disables ads entirely.
             </p>
             <div className="mt-4 space-y-3">
               <label className="flex items-start gap-3 text-sm">
@@ -133,7 +136,8 @@ export function AdConsent() {
                 <span>
                   <span className="font-medium">Personalized ads</span>
                   <span className="text-muted block">
-                    Ads tailored to your interests based on your activity across sites.
+                    Ads tailored to your interests based on your activity across sites. Off means
+                    non-personalized, contextual ads.
                   </span>
                 </span>
               </label>
@@ -147,7 +151,8 @@ export function AdConsent() {
                 <span>
                   <span className="font-medium">Ad measurement</span>
                   <span className="text-muted block">
-                    Cookies used to measure ad performance and prevent fraud.
+                    Cookies used to measure ad performance, cap ad frequency, and prevent fraud.
+                    Required for ads to run — turning this off disables advertising.
                   </span>
                 </span>
               </label>

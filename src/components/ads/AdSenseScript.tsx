@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { CONSENT_EVENT, getConsent } from "./consent";
+import { adModeFor, CONSENT_EVENT, getAdPrefs, getConsent } from "./consent";
 
 export const ADSENSE_CLIENT_ID =
   process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID ?? "ca-pub-2163045877780738";
@@ -37,7 +37,7 @@ function removeAdSenseScript(): void {
 export function AdSenseScript() {
   useEffect(() => {
     const sync = () => {
-      if (getConsent() === "granted") {
+      if (adModeFor(getConsent(), getAdPrefs()) !== "none") {
         ensureAdSenseScript();
       } else {
         removeAdSenseScript();

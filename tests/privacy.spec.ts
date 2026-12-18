@@ -122,8 +122,8 @@ test.describe("advertising consent", () => {
     await openApp(page);
     const dialog = page.getByRole("dialog", CONSENT_DIALOG);
     await dialog.getByRole("button", { name: "Manage preferences" }).click();
-    await expect(dialog.getByText("Personalized ads")).toBeVisible();
-    await expect(dialog.getByText("Ad measurement")).toBeVisible();
+    await expect(dialog.getByText("Personalized ads", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Ad measurement", { exact: true })).toBeVisible();
 
     await dialog.getByLabel(/personalized ads/i).uncheck();
     await dialog.getByLabel(/ad measurement/i).uncheck();
@@ -133,6 +133,63 @@ test.describe("advertising consent", () => {
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem("pekok-consent-v1")))
       .toBe("denied");
+
+    await context.close();
+  });
+
+  test("disabling only personalization keeps ads but switches to non-personalized mode", async ({
+    browser,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
+    const { context, page } = await freshPage(browser);
+
+    await openApp(page);
+    const dialog = page.getByRole("dialog", CONSENT_DIALOG);
+    await dialog.getByRole("button", { name: "Manage preferences" }).click();
+
+    await dialog.getByLabel(/personalized ads/i).uncheck();
+    await dialog.getByRole("button", { name: "Save preferences" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // measurement is still allowed → consent granted, but prefs record
+    // personalized:false so AdUnit serves non-personalized (npa=1) ads
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("pekok-consent-v1")))
+      .toBe("granted");
+    const prefs = await page.evaluate(() =>
+      JSON.parse(window.localStorage.getItem("pekok-ads-prefs-v1") ?? "{}"),
+    );
+    expect(prefs.personalized).toBe(false);
+    expect(prefs.measurement).toBe(true);
+
+    await context.close();
+  });
+
+  test("disabling measurement disables ads even when personalization stays on", async ({
+    browser,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "desktop chromium only");
+    const { context, page } = await freshPage(browser);
+
+    const adRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("googlesyndication.com")) adRequests.push(request.url());
+    });
+
+    await openApp(page);
+    const dialog = page.getByRole("dialog", CONSENT_DIALOG);
+    await dialog.getByRole("button", { name: "Manage preferences" }).click();
+
+    await dialog.getByLabel(/ad measurement/i).uncheck();
+    await dialog.getByRole("button", { name: "Save preferences" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("pekok-consent-v1")))
+      .toBe("denied");
+    await page.waitForTimeout(1500);
+    expect(adRequests).toHaveLength(0);
+    await expect(page.locator("script#adsbygoogle_js")).toHaveCount(0);
 
     await context.close();
   });

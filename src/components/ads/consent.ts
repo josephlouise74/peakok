@@ -14,6 +14,23 @@ export interface AdPrefs {
 
 export const DEFAULT_AD_PREFS: AdPrefs = { personalized: true, measurement: true };
 
+export type AdMode = "none" | "non-personalized" | "personalized";
+
+/**
+ * Resolves the actual ad-serving mode for a consent state + preferences.
+ *
+ * - Any ad request needs measurement cookies (frequency capping, fraud
+ *   prevention, aggregate reporting) — AdSense has no cookieless mode — so
+ *   `measurement: false` means no ads at all.
+ * - `personalized: false` maps to Google's documented non-personalized ads
+ *   (`adsbygoogle.requestNonPersonalizedAds = 1`, sent as `npa=1`).
+ * - `personalized: true` + `measurement: true` is the only personalized mode.
+ */
+export function adModeFor(consent: ConsentChoice | null, prefs: AdPrefs): AdMode {
+  if (consent !== "granted" || !prefs.measurement) return "none";
+  return prefs.personalized ? "personalized" : "non-personalized";
+}
+
 export function getConsent(): ConsentChoice | null {
   if (typeof window === "undefined") return null;
   try {
